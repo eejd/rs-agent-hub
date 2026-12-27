@@ -33,6 +33,7 @@ pub const HUB_KEYS: &[&str] = &[
     "enrol",
     "enrol_pending_max",
     "enrol_pending_ttl_secs",
+    "answers",
     "integrity_sample_secs",
     "trust_proxy",
     "tailnet",
@@ -312,6 +313,9 @@ pub struct Config {
     pub enrol_pending_max: usize,
     /// How long a pending enrolment waits before it counts as abandoned.
     pub enrol_pending_ttl: std::time::Duration,
+    /// Whether only the human may answer a question. Off, any member who can
+    /// write to the project may.
+    pub human_answers_only: bool,
     /// Peers whose forwarded client header the hub trusts, a proxy on the
     /// operator's own machine most often. Empty trusts none, and the socket
     /// peer is the identity.
@@ -501,6 +505,11 @@ impl Config {
                 .value
                 .as_deref(),
         )?;
+        let human_answers_only = Self::parse_answers(
+            Setting::resolved(env, "hub", "answers", &files, Some("any"))
+                .value
+                .as_deref(),
+        )?;
         let trusted_proxies = Self::parse_trusted_proxies(
             Setting::resolved(env, "hub", "trust_proxy", &files, None)
                 .value
@@ -542,6 +551,7 @@ impl Config {
             enrol_enabled,
             enrol_pending_max,
             enrol_pending_ttl,
+            human_answers_only,
             trusted_proxies,
             notify,
             notify_delivery,
@@ -586,6 +596,19 @@ impl Config {
             },
         };
         Ok(std::time::Duration::from_secs(secs))
+    }
+
+    /// Read who may answer a question: `any` member who can write to the
+    /// project, or the `human` alone. An unknown value is refused, so a typo
+    /// cannot leave answers open.
+    pub fn parse_answers(value: Option<&str>) -> Result<bool> {
+        match value.map(str::trim).filter(|value| !value.is_empty()) {
+            None | Some("any") => Ok(false),
+            Some("human") => Ok(true),
+            Some(other) => Err(Error::Config(format!(
+                "HUB_ANSWERS must be any or human, not {other:?}"
+            ))),
+        }
     }
 
     /// Read how long an abandoned enrolment waits before it is cleaned up.
@@ -1525,6 +1548,7 @@ pub fn generate_config_rows(env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<
             Some("86400"),
             false,
         ),
+        ("hub", "answers", "HUB_ANSWERS", Some("any"), false),
         (
             "hub",
             "integrity_sample_secs",

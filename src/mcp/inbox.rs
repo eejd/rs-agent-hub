@@ -144,7 +144,9 @@ impl HubServer {
     #[tool(
         description = "Answer a question and resolve its inbox item. Pass the \
                        question_id returned by question_post, which is the \
-                       question event's id. The result's url is the \
+                       question event's id. A hub set to take answers from \
+                       the human only refuses this from an agent, and the \
+                       question stays open. The result's url is the \
                        question's."
     )]
     async fn answer_post(
@@ -180,6 +182,13 @@ impl HubServer {
             )
             .await
             .map_err(to_error_data)?;
+        // After the project check, so a caller who may not reach the project
+        // learns only that.
+        if self.state.config.human_answers_only && !principal.is_admin() {
+            return Err(to_error_data(Error::Forbidden(
+                "this hub takes answers from the human only; the question stays open".to_string(),
+            )));
+        }
         self.state.settle_before_read().await;
         let event_id = questions::answer(
             &self.state.db,
@@ -257,6 +266,17 @@ impl HubServer {
             )
             .await
             .map_err(to_error_data)?;
+        // A withdrawal closes the ask to the human, so it belongs to the
+        // member who asked.
+        if self.state.config.human_answers_only
+            && params.response == "withdraw"
+            && !principal.is_admin()
+            && principal.member() != Some(ask.actor.as_str())
+        {
+            return Err(to_error_data(Error::Forbidden(
+                "only the member who asked may withdraw this ask".to_string(),
+            )));
+        }
         self.state.settle_before_read().await;
         let replied = questions::respond(
             &self.state.db,
