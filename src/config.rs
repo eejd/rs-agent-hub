@@ -602,7 +602,7 @@ impl Config {
     /// project, or the `human` alone. An unknown value is refused, so a typo
     /// cannot leave answers open.
     pub fn parse_answers(value: Option<&str>) -> Result<bool> {
-        match value.map(str::trim).filter(|value| !value.is_empty()) {
+        match value.map(str::trim) {
             None | Some("any") => Ok(false),
             Some("human") => Ok(true),
             Some(other) => Err(Error::Config(format!(

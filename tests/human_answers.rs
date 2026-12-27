@@ -132,6 +132,29 @@ async fn an_agent_is_refused_and_the_human_then_answers() {
     assert!(refused.contains("only the member who asked"), "{refused}");
     assert_eq!(status(&state, &id).await, "action");
 
+    call(
+        &app,
+        &token,
+        "question_post",
+        json!({"project_id":"p","subject":"Rebase first?"}),
+    )
+    .await;
+    let own = inbox::list(&state.db, None, Some("p"), 10)
+        .await
+        .expect("list")
+        .into_iter()
+        .find(|item| item.event_id != id)
+        .expect("the second question")
+        .event_id;
+    call(
+        &app,
+        &token,
+        "ask_respond",
+        json!({"ask_id":own,"response":"withdraw","body":"no longer needed"}),
+    )
+    .await;
+    assert_eq!(status(&state, &own).await, "resolved");
+
     let answered = agent_hub::http::router(state.clone())
         .oneshot(
             Request::builder()
@@ -150,7 +173,19 @@ async fn an_agent_is_refused_and_the_human_then_answers() {
 
 #[test]
 fn the_setting_refuses_a_value_it_does_not_know() {
-    assert!(!Config::parse_answers(None).expect("default"));
-    assert!(Config::parse_answers(Some("human")).expect("human"));
-    assert!(Config::parse_answers(Some("humans")).is_err());
+    let home = common::temp::TempDir::new("human-answers-config");
+    let resolve = |answers: Option<&str>| {
+        Config::resolve(&|key: &str| match key {
+            "HOME" => Some(home.display().to_string()),
+            "AGENT_HUB_SYSTEM_CONFIG" => Some(home.join("none").display().to_string()),
+            "HUB_ANSWERS" => answers.map(str::to_string),
+            _ => None,
+        })
+        .map(|config| config.human_answers_only)
+    };
+    assert!(!resolve(None).expect("default"));
+    assert!(!resolve(Some("any")).expect("any"));
+    assert!(resolve(Some("human")).expect("human"));
+    assert!(resolve(Some("humans")).is_err());
+    assert!(resolve(Some(" ")).is_err());
 }

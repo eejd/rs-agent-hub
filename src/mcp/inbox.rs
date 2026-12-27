@@ -235,8 +235,10 @@ impl HubServer {
                        human's nudge resets; a third is refused as rate_limited. \
                        An ask the human already answered or that closed at its \
                        deadline is a conflict, which means the answer exists: \
-                       read it with inbox_read. Returns event_id, the ask's \
-                       url and the ask's status, open or resolved."
+                       read it with inbox_read. On a hub set to take answers \
+                       from the human only, only the member who asked may \
+                       withdraw an ask. Returns event_id, the ask's url and \
+                       the ask's status, open or resolved."
     )]
     async fn ask_respond(
         &self,
