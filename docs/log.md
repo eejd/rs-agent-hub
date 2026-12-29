@@ -4,6 +4,14 @@ This log tracks the evolution of the knowledge base: page additions,
 deprecations, and structural refactors. It is deliberately decoupled from
 software release notes and the repository changelog.
 
+## 2026-12-29
+
+### An app can show the human their questions without the admin token
+
+* **Update**: [REST API](/reference/rest-api.md) gains "A reviewer's token" and
+  `GET /api/v1/me/review`, and [Configuration](/reference/configuration.md) the
+  `reviewers` setting.
+
 ## 2026-11-30
 
 ### The Android app reads an ask's body as markdown

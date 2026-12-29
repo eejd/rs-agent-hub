@@ -33,6 +33,20 @@ pub fn admin(state: &AppState, token: Option<&str>) -> std::result::Result<Princ
         .map_err(|err| Problem::from_error(&credential_error(err, token)))
 }
 
+/// The human behind a review route: whoever [`admin`] admits, or a reviewer.
+/// What a reviewer may reach is still to be checked.
+pub async fn review(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> std::result::Result<Principal, Problem> {
+    let token = bearer_token(headers);
+    state
+        .auth
+        .resolve_review(&state.db, token.as_deref())
+        .await
+        .map_err(|err| Problem::from_error(&credential_error(err, token.as_deref())))
+}
+
 /// Pull a bearer token from the `Authorization` header, if one is present.
 pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;

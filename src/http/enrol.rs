@@ -72,6 +72,17 @@ fn admin(state: &AppState, headers: &HeaderMap) -> std::result::Result<(), Probl
     crate::http::auth::admin(state, bearer_token(headers).as_deref()).map(|_| ())
 }
 
+/// Refuse a reviewer's name to an enrolment: the token it would get is the
+/// human's.
+fn refuse_reviewer(state: &AppState, id: &str) -> std::result::Result<(), Problem> {
+    if state.auth.is_reviewer(id) {
+        return Err(Problem::from_error(&Error::InvalidArgument(format!(
+            "'{id}' is not open to enrolment"
+        ))));
+    }
+    Ok(())
+}
+
 /// The longest `os` or `host` an enrolment keeps.
 const CONTEXT_CHARS_MAX: usize = 100;
 
@@ -191,6 +202,7 @@ pub async fn enrol(
         }
         None => slugify(display_name),
     };
+    refuse_reviewer(&state, &id)?;
     let agent = crate::agent_name::canonical(request.agent.as_deref().unwrap_or(""));
     let os = context_field(request.os.as_deref());
     let host = context_field(request.host.as_deref());
@@ -394,6 +406,14 @@ pub async fn approve(
         ))));
     }
 
+    refuse_reviewer(
+        &state,
+        req.member
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .unwrap_or(&id),
+    )?;
     let mut member = identity::approve_member(
         &state.db,
         &id,

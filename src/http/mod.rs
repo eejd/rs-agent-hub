@@ -161,6 +161,7 @@ fn routes() -> Vec<(&'static str, MethodRouter<AppState>)> {
             patch(artifacts::comment_resolve).delete(artifacts::comment_remove),
         ),
         ("/api/v1/me/pending", get(me::pending)),
+        ("/api/v1/me/review", get(inbox::scope)),
         ("/api/v1/feed", get(feed::read_global)),
         ("/api/v1/home", get(inbox::home)),
         ("/api/v1/inbox", get(inbox::list)),

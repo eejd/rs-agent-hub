@@ -34,6 +34,7 @@ pub const HUB_KEYS: &[&str] = &[
     "enrol_pending_max",
     "enrol_pending_ttl_secs",
     "answers",
+    "reviewers",
     "integrity_sample_secs",
     "trust_proxy",
     "tailnet",
@@ -316,6 +317,9 @@ pub struct Config {
     /// Whether only the human may answer a question. Off, any member who can
     /// write to the project may.
     pub human_answers_only: bool,
+    /// Members whose token is the human's, for reading and answering the
+    /// questions of the projects they are granted and nothing else.
+    pub reviewers: Vec<String>,
     /// Peers whose forwarded client header the hub trusts, a proxy on the
     /// operator's own machine most often. Empty trusts none, and the socket
     /// peer is the identity.
@@ -510,6 +514,11 @@ impl Config {
                 .value
                 .as_deref(),
         )?;
+        let reviewers = Self::parse_reviewers(
+            Setting::resolved(env, "hub", "reviewers", &files, None)
+                .value
+                .as_deref(),
+        )?;
         let trusted_proxies = Self::parse_trusted_proxies(
             Setting::resolved(env, "hub", "trust_proxy", &files, None)
                 .value
@@ -552,6 +561,7 @@ impl Config {
             enrol_pending_max,
             enrol_pending_ttl,
             human_answers_only,
+            reviewers,
             trusted_proxies,
             notify,
             notify_delivery,
@@ -609,6 +619,25 @@ impl Config {
                 "HUB_ANSWERS must be any or human, not {other:?}"
             ))),
         }
+    }
+
+    /// Read the comma-separated members whose token is the human's.
+    pub fn parse_reviewers(value: Option<&str>) -> Result<Vec<String>> {
+        value
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(|id| {
+                if crate::store::identity::valid_new_member_id(id) {
+                    Ok(id.to_string())
+                } else {
+                    Err(Error::Config(format!(
+                        "HUB_REVIEWERS entries must be member ids, got '{id}'"
+                    )))
+                }
+            })
+            .collect()
     }
 
     /// Read how long an abandoned enrolment waits before it is cleaned up.
@@ -1556,6 +1585,7 @@ pub fn generate_config_rows(env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<
             false,
         ),
         ("hub", "answers", "HUB_ANSWERS", Some("any"), false),
+        ("hub", "reviewers", "HUB_REVIEWERS", None, false),
         (
             "hub",
             "integrity_sample_secs",

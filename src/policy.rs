@@ -191,9 +191,25 @@ pub(crate) async fn authorize_in_tx(
     Ok(())
 }
 
+/// Reject a reviewer that may not reach a project. It needs a grant for every
+/// project, confidential or not. The admin reaches all.
+pub async fn authorize_review(
+    db: &Database,
+    principal: &Principal,
+    project_id: &str,
+) -> Result<()> {
+    if principal.is_admin() {
+        return Ok(());
+    }
+    match principal.member() {
+        Some(member) if crate::store::identity::has_grant(db, member, project_id).await? => Ok(()),
+        _ => Err(denied()),
+    }
+}
+
 /// The one denial a non-admin caller sees, shared by every non-admin refusal
 /// so that a missing resource and a denied one are indistinguishable.
-fn denied() -> Error {
+pub(crate) fn denied() -> Error {
     Error::Forbidden("not found or not permitted".to_string())
 }
 

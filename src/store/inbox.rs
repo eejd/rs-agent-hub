@@ -401,6 +401,33 @@ pub async fn list_visible(
     .items)
 }
 
+/// The questions of the `granted` projects, newest first, as the human sees
+/// them. This is a reviewer's whole inbox.
+pub async fn list_questions(
+    db: &Database,
+    status: Option<&str>,
+    project_id: Option<&str>,
+    limit: i64,
+    granted: &[String],
+) -> Result<Vec<InboxItem>> {
+    let listing = Listing {
+        scope: Some(AskedIn::Questions),
+        ..Listing::human()
+    };
+    Ok(list_as(
+        db,
+        status,
+        project_id,
+        None,
+        None,
+        limit,
+        Some(granted),
+        listing,
+    )
+    .await?
+    .items)
+}
+
 /// One inbox entry as the human sees it, however long ago it was resolved.
 /// `None` when the event never entered the inbox.
 pub async fn get(db: &Database, event_id: &str) -> Result<Option<InboxItem>> {
@@ -490,6 +517,8 @@ pub(crate) enum AskedIn<'a> {
     OutsideBy { member: &'a str, agent: &'a str },
     /// These items, whatever their scope.
     Ids(&'a [String]),
+    /// Any question, wherever it was asked.
+    Questions,
 }
 
 /// The resolved entries one actor wrote in one session scope, oldest
@@ -748,6 +777,7 @@ async fn list_as(
             sql.push_str(&format!(" AND e.session_id = ?{}", params.len()));
         }
         Some(AskedIn::Outside) => sql.push_str(" AND e.session_id IS NULL"),
+        Some(AskedIn::Questions) => sql.push_str(" AND e.kind = 'question'"),
         Some(AskedIn::OutsideBy { member, agent }) => {
             params.push(Value::Text(member.to_string()));
             let m = params.len();
