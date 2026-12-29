@@ -1074,6 +1074,13 @@ pub fn load_config_file(path: &Path) -> Result<Option<ParsedConfigFile>> {
                     )));
                 }
                 let val_str = extract_value(path, "hub", k, v)?;
+                if k == "answers" && val_str.is_none() {
+                    // Taken as unset, a blank would leave answers open.
+                    return Err(Error::Config(format!(
+                        "{}: [hub] answers must be any or human, not blank",
+                        path.display()
+                    )));
+                }
                 if let Some(val) = val_str {
                     parsed.hub.insert(k.clone(), val);
                 }

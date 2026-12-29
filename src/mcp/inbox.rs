@@ -14,6 +14,7 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Duration, Instant};
 
+use crate::author::AuthorKind;
 use crate::error::Error;
 use crate::limits::{FEED_LIMIT_DEFAULT, FEED_LIMIT_MAX};
 use crate::policy::{self, Access};
@@ -236,8 +237,8 @@ impl HubServer {
                        An ask the human already answered or that closed at its \
                        deadline is a conflict, which means the answer exists: \
                        read it with inbox_read. On a hub set to take answers \
-                       from the human only, only the member who asked may \
-                       withdraw an ask. Returns event_id, the ask's url and \
+                       from the human only, only the member who asked or an \
+                       admin may withdraw an ask. Returns event_id, the ask's url and \
                        the ask's status, open or resolved."
     )]
     async fn ask_respond(
@@ -269,11 +270,13 @@ impl HubServer {
             .await
             .map_err(to_error_data)?;
         // A withdrawal closes the ask to the human, so it belongs to the
-        // member who asked.
+        // member who asked. A row older than members holds only a label, which
+        // proves nothing about who asked.
         if self.state.config.human_answers_only
             && params.response == "withdraw"
             && !principal.is_admin()
-            && principal.member() != Some(ask.actor.as_str())
+            && !(ask.author.kind == AuthorKind::Participant
+                && ask.author.member.as_deref() == principal.member())
         {
             return Err(to_error_data(Error::Forbidden(
                 "only the member who asked may withdraw this ask".to_string(),

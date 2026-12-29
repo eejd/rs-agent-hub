@@ -155,6 +155,43 @@ async fn an_agent_is_refused_and_the_human_then_answers() {
     .await;
     assert_eq!(status(&state, &own).await, "resolved");
 
+    // A row from before members existed carries a label, here one that reads
+    // like a member's id.
+    state
+        .db
+        .connect()
+        .expect("connect")
+        .execute(
+            "UPDATE events SET author_kind = 'legacy', member_id = NULL, agent = NULL, session_id = NULL WHERE id = ?1",
+            [id.clone()],
+        )
+        .await
+        .expect("make the ask a legacy row");
+    let refused = call(
+        &app,
+        &token,
+        "ask_respond",
+        json!({"ask_id":id,"response":"withdraw","body":"no longer needed"}),
+    )
+    .await;
+    assert!(refused.contains("only the member who asked"), "{refused}");
+    assert_eq!(status(&state, &id).await, "action");
+
+    let denied = agent_hub::http::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/questions/{id}/answer"))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"body":"yes"}"#))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert!(denied.status().is_client_error(), "{}", denied.status());
+    assert_eq!(status(&state, &id).await, "action");
+
     let answered = agent_hub::http::router(state.clone())
         .oneshot(
             Request::builder()
@@ -188,4 +225,23 @@ fn the_setting_refuses_a_value_it_does_not_know() {
     assert!(resolve(Some("human")).expect("human"));
     assert!(resolve(Some("humans")).is_err());
     assert!(resolve(Some(" ")).is_err());
+}
+
+#[test]
+fn a_config_file_sets_the_rule_and_a_blank_there_is_refused() {
+    let home = common::temp::TempDir::new("human-answers-file");
+    let file = home.join("config.toml");
+    let resolve = |answers: &str| {
+        std::fs::write(&file, format!("[hub]\nanswers = \"{answers}\"\n")).expect("write");
+        Config::resolve(&|key: &str| match key {
+            "HOME" => Some(home.display().to_string()),
+            "HUB_CONFIG" => Some(file.display().to_string()),
+            _ => None,
+        })
+        .map(|config| config.human_answers_only)
+    };
+    assert!(resolve("human").expect("human"));
+    assert!(!resolve("any").expect("any"));
+    assert!(resolve(" ").is_err());
+    assert!(resolve("").is_err());
 }
