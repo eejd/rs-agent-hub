@@ -81,7 +81,7 @@ fn initialize() -> Value {
         "protocolVersion":PROTOCOL_VERSION,"capabilities":{},"clientInfo":{"name":"claude-code","version":"0"}}})
 }
 
-const PERSON: &str = "the-persons-token";
+const PERSON: &str = "reviewer-of-mine";
 
 struct World {
     state: TestState,
@@ -339,6 +339,8 @@ async fn a_reviewers_token_opens_nothing_else() {
         }
     }
     assert_eq!(reached, Vec::<String>::new());
+    let (status, _) = w.as_person("GET", "/metrics", Value::Null).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let (status, session, body) =
         mcp(&http_router(w.state.clone()), PERSON, None, initialize()).await;
@@ -391,6 +393,15 @@ async fn an_approval_in_the_family_stays_hidden() {
             "{path}: {part}"
         );
     }
+    let (_, thread) = w
+        .as_person(
+            "GET",
+            &format!("/api/v1/inbox/{question}/thread"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(thread["event_id"], json!(question));
+    assert_eq!(thread["entries"][0]["role"], "ask");
 }
 
 #[tokio::test]
@@ -409,7 +420,7 @@ fn the_token_and_its_projects_are_set_together() {
         Config::resolve(&|key: &str| match key {
             "HOME" => Some(home.display().to_string()),
             "AGENT_HUB_SYSTEM_CONFIG" => Some(home.join("none").display().to_string()),
-            "HUB_ADMIN_TOKEN" => Some("admin".to_string()),
+            "HUB_ADMIN_TOKEN" => Some("reviewer-admin".to_string()),
             "HUB_REVIEWER_TOKEN" => token.map(str::to_string),
             "HUB_REVIEWER_PROJECTS" => projects.map(str::to_string),
             _ => None,
@@ -417,17 +428,18 @@ fn the_token_and_its_projects_are_set_together() {
         .map(|config| config.reviewer)
     };
     assert!(resolve(None, None).expect("unset").is_none());
-    let reviewer = resolve(Some("t"), Some("a, b"))
+    let reviewer = resolve(Some("reviewer-t"), Some("a, b"))
         .expect("both")
         .expect("set");
     assert_eq!(reviewer.projects, ["a", "b"]);
-    assert!(!format!("{reviewer:?}").contains("\"t\""));
+    assert!(!format!("{reviewer:?}").contains("reviewer-t"));
     for (token, projects) in [
-        (Some("t"), None),
-        (Some("t"), Some(" , ")),
+        (Some("reviewer-t"), None),
+        (Some("reviewer-t"), Some(" , ")),
         (None, Some("a")),
-        (Some("t"), Some("a/b")),
-        (Some("admin"), Some("a")),
+        (Some("reviewer-t"), Some("a/b")),
+        (Some("reviewer-admin"), Some("a")),
+        (Some("a-members-token"), Some("a")),
     ] {
         assert!(resolve(token, projects).is_err(), "{token:?} {projects:?}");
     }

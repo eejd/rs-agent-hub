@@ -289,6 +289,9 @@ pub fn config_permissions_warning(_path: &Path, _mode: u32, _has_token: bool) ->
     None
 }
 
+/// What the reviewer's token starts with. No token the hub issues does.
+const REVIEWER_TOKEN_PREFIX: &str = "reviewer-";
+
 /// The human's token for an app that shows and answers questions, and the
 /// projects it reaches.
 #[derive(Clone)]
@@ -660,10 +663,13 @@ impl Config {
         match token {
             None if projects.is_empty() => Ok(None),
             Some(token) if !projects.is_empty() => {
-                if admin_token == Some(token.as_str()) {
-                    return Err(Error::Config(
-                        "HUB_REVIEWER_TOKEN must not be the admin token".to_string(),
-                    ));
+                // A token of another kind would open two sets of routes.
+                if !token.starts_with(REVIEWER_TOKEN_PREFIX) || admin_token == Some(token.as_str())
+                {
+                    return Err(Error::Config(format!(
+                        "HUB_REVIEWER_TOKEN must start with '{REVIEWER_TOKEN_PREFIX}' and must \
+                         not be the admin token"
+                    )));
                 }
                 Ok(Some(Reviewer { token, projects }))
             }

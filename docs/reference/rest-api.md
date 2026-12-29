@@ -279,7 +279,7 @@ missing or unknown token is `401`.
 ### The reviewer's token
 
 An app that shows the human their questions does not need the admin token. Set
-`HUB_REVIEWER_TOKEN` to a long random value and `HUB_REVIEWER_PROJECTS` to the
+`HUB_REVIEWER_TOKEN` to `reviewer-` and a long random value, and `HUB_REVIEWER_PROJECTS` to the
 ids of the projects it is for, and restart the hub. The token is then the
 human's on these routes, for the questions of those projects:
 

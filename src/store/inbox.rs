@@ -243,6 +243,11 @@ impl Thread {
         }
         if !questions.contains(&self.event_id) {
             self.event_id = event_id.to_string();
+            for entry in &mut self.entries {
+                if entry.event_id == event_id {
+                    entry.role = "ask";
+                }
+            }
         }
         self
     }
