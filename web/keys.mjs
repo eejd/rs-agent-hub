@@ -53,7 +53,7 @@ const SHORTCUTS = [
   ["f", "Follow up on an answered item, or on the ask the toast names"],
   ["v", "Ask the agent on an opened ask whether it is still relevant"],
   ["m", "Ask the agent on an opened ask for more"],
-  ["q", "Show or hide the quiet tier on Now"],
+  ["q", "Show or hide the quiet tier on Post Office"],
   ["E", "Mark everything since you looked as seen"],
   ["c", "Toggle the comments aside"],
   ["Esc", "Close what is on top"],

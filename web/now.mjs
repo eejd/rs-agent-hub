@@ -5,13 +5,13 @@
 // response, so painting the screen is one request however much it shows.
 
 import { api } from "./api.mjs";
-import { bylineOf, foldSessions, liveCountText } from "./author.mjs";
+import { bylineOf } from "./author.mjs";
 import { answerLabel, answerOptions, esc, glyph, kindMark, kindName, main, paint, projectName, recMark, stale } from "./dom.mjs";
 import { EMPTY_COPY, emptyStateHTML } from "./empty.mjs";
 import { formatEventSummary } from "./feed.mjs";
 import { glyphSvg } from "./glyphs.mjs";
 import { actOnIdea, answer, answerWith, approve, declineApproval, followUpAction, named } from "./inbox.mjs";
-import { clearSelection, registerScreen, selectRow } from "./keys.mjs";
+import { registerScreen } from "./keys.mjs";
 import {
   askSentenceHTML,
   endingLine,
@@ -42,7 +42,7 @@ const SHOWS = {
 
 function showFromHash() {
   const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
-  if (path.split("/")[1] === "inbox") return "needs";
+  if (path.split("/")[1] === "inbox" && !new URLSearchParams(query).has("open")) return "needs";
   const show = new URLSearchParams(query).get("show") || "";
   return Object.hasOwn(SHOWS, show) ? show : "";
 }
@@ -187,7 +187,8 @@ export function askRow(item, snoozes, later) {
   const mark = later
     ? `<span class="now-k now-k-later" aria-hidden="true">${clock()}</span><span class="sr-only">Can wait. ${esc(kindName(item.kind))}</span>`
     : `<span class="now-k">${glyph(item.kind)}</span>`;
-  return `<div class="row now-row now-ask${later ? " is-later" : ""}" data-item="${esc(item.event_id)}">
+  const selected = new URLSearchParams(location.hash.split("?")[1] || "").get("open") === item.event_id;
+  return `<div class="row now-row now-ask${later ? " is-later" : ""}${selected ? " selected" : ""}" data-item="${esc(item.event_id)}">
     <div class="now-main">
       ${mark}
       <div class="now-body">
@@ -313,9 +314,6 @@ function chips(show, asks, sinceCount) {
     .join("");
 }
 
-// The keys that move and open need a row to act on, so their hints go with the
-// rows; the shortcut list opens from anywhere.
-const HINTS = `<span class="now-hints" aria-hidden="true"><span class="now-hint-row">${kbd("j")}${kbd("k")} move</span><span class="now-hint-row">${kbd("o")} open</span><span>${kbd("?")} keys</span></span>`;
 
 function headerMeta(oldest) {
   const date = new Date();
@@ -325,64 +323,10 @@ function headerMeta(oldest) {
     .join(" · ");
 }
 
-// The margin beside the opening line names three, each on one line, so the
-// list sits beside the line without stretching its row, and the rest are a
-// link to Sessions.
-const LIVE_SHOWN = 3;
 
-// The agents in a session, each named once. The machines they run on are the
-// Sessions screen's to show.
-function agentsIn(participants) {
-  const agents = [];
-  for (const p of participants || []) {
-    const agent = p && !p.left_at && typeof p.agent === "string" ? p.agent : "";
-    if (agent && !agents.includes(agent)) agents.push(agent);
-  }
-  return agents.join(", ");
-}
-
-// The sessions working now, across projects, children folded under their
-// parent: one line each, the session in 600, then its project and its agents
-// in mono, and its subagents as a count. A line too long for the margin ends
-// in an ellipsis and carries its whole text as its title.
-function liveSessionsHTML(folded) {
-  if (!folded.length) return "";
-  const rows = folded.slice(0, LIVE_SHOWN).map(({ session, children }) => {
-    const project = session.project_display_name || session.project_id || "";
-    const meta = [[project, agentsIn(session.participants)].filter(Boolean).join(" · "), children.length ? `+${children.length}` : ""]
-      .filter(Boolean)
-      .join(" ");
-    const name = session.session_name || session.id;
-    const href = `#/projects/${encodeURIComponent(session.project_id)}/sessions?id=${encodeURIComponent(session.id)}`;
-    return `<li class="now-live-row" title="${esc([name, meta].filter(Boolean).join("  "))}"><a class="now-live-name" href="${esc(href)}">${esc(name)}</a><span class="now-live-meta mono">${esc(meta)}</span></li>`;
-  });
-  return `<ul class="now-live" aria-label="Live sessions">${rows.join("")}</ul>`;
-}
-
-// The block is three lines and the sessions: its label with the node on the
-// same line, the count with the link to the rest, and one line per session,
-// so it sits beside the opening line without stretching its row.
-function introMargin(data, live) {
-  const node = [data.node?.host, data.node?.mode].filter((part) => typeof part === "string" && part);
-  const label = `<p class="now-mar-head"><span class="section-label now-mar-label">Working now</span>${
-    node.length ? `<span class="now-node">${esc(node.join(" · "))}</span>` : ""
-  }</p>`;
-  // The head counts what the rows below it show. A hub that would not list its
-  // sessions says so, in ink: an empty list and a failed one are not the same.
-  if (!live) return `${label}<p class="now-who">Could not list live sessions.</p>`;
-  const folded = foldSessions(live, { live: true });
-  const left = folded.length - Math.min(folded.length, LIVE_SHOWN);
-  const rest = left > 0 ? `<a class="now-live-more" href="#/sessions">${left} more</a>` : "";
-  return `${label}<p class="now-who"><span>${esc(liveCountText(live))}</span>${rest}</p>${liveSessionsHTML(folded)}`;
-}
-
-export async function now(gen) {
+export async function now(gen, indexOnly = false) {
   const show = showFromHash();
-  const [data, live] = await Promise.all([
-    api("/api/v1/home"),
-    // The margin is a nicety: a hub that cannot list them leaves it to say so.
-    api("/api/v1/sessions?live=1").then((answer) => answer.sessions || []).catch(() => null),
-  ]);
+  const data = await api("/api/v1/home");
   if (stale(gen)) return data;
   const at = Date.now();
   const snoozes = readSnoozes(at);
@@ -391,11 +335,8 @@ export async function now(gen) {
   const oldest = sinceOldest(since);
   const needs = asks.now.length + asks.unlisted;
   const anyAsk = needs + asks.later.length > 0;
-  const sessions = Math.max(0, Math.trunc(Number(data.sessions_live)) || 0);
-  const subagents = Math.max(0, Math.trunc(Number(data.subagents_live)) || 0);
-
-  const summary = summaryHTML({ now: asks.now, later: asks.later.length, since: sinceCount, sessions, subagents, unlisted: asks.unlisted });
-  const intro = ledger("now-intro", `<p class="now-sum">${summary}</p>`, introMargin(data, live));
+  const summary = summaryHTML({ now: asks.now, later: asks.later.length, since: sinceCount, unlisted: asks.unlisted });
+  const intro = ledger("now-intro", `<p class="now-sum">${summary}</p>`);
 
   let tiers = "";
   if (show !== "since" && anyAsk) tiers += needsTier(asks, snoozes);
@@ -414,16 +355,19 @@ export async function now(gen) {
     body = intro + tiers + ledger("now-end", `<p class="now-end-line"><span class="now-end-k" aria-hidden="true">${glyphSvg("resolve", { size: 16, strokeWidth: 2 })}</span>${esc(end)}</p>`);
   }
 
-  paint(
-    gen,
-    shellHTML({
-      noIndex: true,
-      segment: "now",
-      stageHead: shellStageHead("Now", headerMeta(oldest)),
-      stageControls: `<div class="shell-controls now-controls" role="toolbar" aria-label="Show">${chips(show, asks, sinceCount)}${HINTS}</div>`,
-      stageBody: `<div class="shell-pad now-pad"><div class="now">${body}</div></div>`,
-    }),
-  );
+  const index = {
+    indexHead: shellStageHead("Post Office", headerMeta(oldest)),
+    indexControls: `<div class="shell-controls now-controls" role="toolbar" aria-label="Show">${chips(show, asks, sinceCount)}</div>`,
+    indexBody: `<div class="shell-pad now-pad"><div class="now">${body}</div></div>`,
+  };
+  if (indexOnly) return index;
+  paint(gen, shellHTML({
+    ...index,
+    segment: "post-office",
+    stageHead: shellStageHead("Post Office", ""),
+    stageControls: `<div class="shell-controls"></div>`,
+    stageBody: `<div class="shell-pad"><p class="empty">Select an item to read its thread.</p></div>`,
+  }));
   installShellLayout(main);
   if (pendingFocus) {
     const focus = pendingFocus;
@@ -486,7 +430,7 @@ async function markEverythingSeen() {
 
 main.addEventListener("click", (event) => {
   const button = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (event.target).closest("button[data-now]"));
-  if (!button || !main.querySelector('.shell[data-segment="now"]')) return;
+  if (!button || !main.querySelector('.shell[data-segment="post-office"]')) return;
   const { now: verb, id, summary } = button.dataset;
   const row = button.closest(".now-ask");
   const index = row ? askRows().indexOf(row) : -1;
@@ -552,34 +496,16 @@ main.addEventListener("click", (event) => {
   if (work) work.catch(failed);
 });
 
-// A click on an ask's own ground selects it, which opens it, and on a fine
-// pointer at a desktop width a click on the row already open closes it. A
-// phone shows every row's verbs, so there is nothing there to close. The
-// sentence's link, the verbs and the receipts keep their own clicks. Whether
-// the row was open is read when the press starts, since the focus the press
-// gives a row selects it before the click lands.
-const compact = () => window.matchMedia("(pointer: fine) and (min-width: 720px)").matches;
-let pressed = null;
-
-main.addEventListener("pointerdown", (event) => {
-  const row = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (event.target).closest?.(".now-ask"));
-  pressed = row ? { row, open: row.tabIndex === 0 } : null;
-});
-// A press that ends anywhere is forgotten once its click has had its turn.
-document.addEventListener("pointerup", () => setTimeout(() => (pressed = null)));
-document.addEventListener("pointercancel", () => (pressed = null));
 
 main.addEventListener("click", (event) => {
   const target = /** @type {HTMLElement} */ (event.target);
   const row = /** @type {HTMLElement} */ (target.closest?.(".now-ask"));
   if (!row || target.closest("a, button, input, textarea, select, label")) return;
-  // A double-click and a drag that selects the row's words are reading, not
-  // choosing, so they leave the row as it was.
   if (event.detail > 1 || !window.getSelection()?.isCollapsed) return;
-  if (pressed?.row === row && pressed.open && compact()) clearSelection(row);
-  else selectRow(row);
-  pressed = null;
+  const link = row.querySelector(".now-ask-open");
+  if (link) location.hash = link.getAttribute("href");
 });
+const compact = () => window.matchMedia("(pointer: fine) and (min-width: 720px)").matches;
 
 // Opening a row grows it downward, so the rows above stay where they are and,
 // on a fine pointer at a desktop width, the stage scrolls only as far as it

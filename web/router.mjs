@@ -61,8 +61,8 @@ function setCurrent(screen, path = "") {
     screen === "notifications" ||
     screen === "storage" ||
     screen === "access" ||
-    screen === "phones" ||
-    screen === "artifacts";
+    screen === "artifacts" ||
+    screen === "directory";
   // The Inbox's address is Now showing what needs the reader, so it marks Now.
   const own = screen === "inbox" ? "home" : screen;
   // Notifications is pushed from Settings, so the rail keeps Settings marked.
@@ -95,7 +95,7 @@ function setCurrent(screen, path = "") {
       else anchor.removeAttribute("aria-current");
     }
   });
-  const name = own === "home" ? "now" : screen;
+  const name = own === "home" ? "Post Office" : screen;
   document.title = name.charAt(0).toUpperCase() + name.slice(1) + " · Agent Hub";
 }
 
@@ -103,8 +103,9 @@ function setCurrent(screen, path = "") {
 // project a project route is inside, since the failure replaces the stage that
 // would have carried the project's name.
 const TITLES = {
-  home: "Now",
-  inbox: "Now",
+  home: "Post Office",
+  inbox: "Post Office",
+  directory: "Directory",
   projects: "Projects",
   feed: "Feed",
   sessions: "Sessions",

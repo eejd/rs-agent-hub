@@ -10230,3 +10230,11 @@ button:is(.member-grant-open, .member-revoke-btn):not([disabled]):not(.primary):
 @media (max-width: 480px) {
   .phones-check { font-size: var(--t-22); }
 }
+
+/* The post office keeps the queue beside the existing thread on a wide screen. */
+@media (min-width: 1100px) {
+  .shell[data-segment="post-office"] .shell-index { flex-basis: 42%; width: 42%; }
+  .shell[data-segment="post-office"] .now-row.selected { background: var(--surface-2); box-shadow: inset 2px 0 var(--accent); }
+}
+.directory-row { display: flex; flex-direction: column; align-items: flex-start; }
+.directory-row[hidden] { display: none; }

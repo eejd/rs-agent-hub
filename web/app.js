@@ -44,7 +44,7 @@ import { projectFromHash, projectScreen } from "./project.mjs";
 import { projectSettingsScreen } from "./project-settings.mjs";
 import { render, resourceRoute, setScreens } from "./router.mjs";
 import { searchScreen } from "./search.mjs";
-import { endSession, pruneSession, sessionInProject } from "./sessions.mjs";
+import { directoryScreen, endSession, pruneSession, sessionInProject } from "./sessions.mjs";
 import { notificationsScreen } from "./notifications.mjs";
 import { deleteProject, enableNotifications, settingsScreen, signOut } from "./settings.mjs";
 import { installShell } from "./shell.mjs";
@@ -69,7 +69,8 @@ setScreens({
   home: (params, gen) => now(gen),
   // The Inbox's address opens Now showing what needs the reader, so an old
   // link and the badge land on the same asks; an item's own address opens it.
-  inbox: (params, gen) => (params.get("open") ? inbox(gen) : now(gen)),
+  inbox: async (params, gen) => (params.get("open") ? inbox(gen, await now(gen, true)) : now(gen)),
+  directory: (params, gen) => directoryScreen(gen),
   projects: (params, gen, path) =>
     path.split("/")[3] === "settings" ? projectSettingsScreen(gen, path) : projectScreen(params, gen, path),
   feed: (params, gen) => {

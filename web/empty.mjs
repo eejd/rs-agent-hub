@@ -14,19 +14,19 @@ import { shellHTML, shellStageHead } from "./shell-layout.mjs";
 // leaves those two empty states undrawn.
 export const EMPTY_COPY = {
   now: {
-    screen: "now",
+    screen: "post office",
     title: "The desk is clear.",
     body: "Nothing waits on you, and nothing has happened yet.",
     link: "Create a project",
   },
   needs: {
-    screen: "now",
+    screen: "post office",
     title: "Nothing waits on you.",
     body: "Questions and approvals from your agents land here.",
     link: "Show everything",
   },
   since: {
-    screen: "now",
+    screen: "post office",
     title: "Nothing is new since you looked.",
     body: "What your agents finish and publish lands here first.",
     link: "Show everything",
@@ -146,7 +146,7 @@ export const ERROR_COPY = {
   resourceGone: {
     screen: "not found",
     title: "Nothing is at this address.",
-    link: "Go to Now",
+    link: "Go to Post Office",
   },
   artifactUnlisted: {
     screen: "artifacts",

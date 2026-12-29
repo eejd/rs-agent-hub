@@ -51,6 +51,10 @@ export async function moreScreen(gen) {
   const content = `
     <div class="more-screen">
       <div class="more-gap"></div>
+      <a class="row more-row" href="#/directory">
+        <span class="more-main grow"><span class="title">Directory</span><span class="more-sub">live and recent sessions</span></span>
+        <span class="more-chevron" aria-hidden="true">${chevronRight}</span>
+      </a>
       <a class="row more-row" href="#/artifacts">
         <span class="more-glyph" aria-hidden="true">${stackGlyph}</span>
         <span class="more-main grow">

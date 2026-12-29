@@ -374,7 +374,7 @@ function verbs(item, snoozedUntil) {
 function afterLine(after, trailing = "") {
   const said = after
     ? `After you answer, the next item opens: <a href="${esc(itemHref(after.event_id))}">${esc(clip(subjectAndMessage(after.summary).subject, 64))}</a>`
-    : "After you answer, you go back to Now.";
+    : "After you answer, you go back to Post Office.";
   return `<div class="item-foot"><p class="item-after">${said}</p>${trailing}</div>`;
 }
 
@@ -452,7 +452,7 @@ function thumbBar(item, snoozedUntil, pruned = false) {
   if (canFollowUp(item)) {
     const follow = pruned ? "" : `<button type="button" data-item="follow-up" aria-expanded="false" aria-controls="item-follow-card">Follow up</button>`;
     return `<div class="item-thumb is-done" role="group" aria-label="${withdrawnOf(item) ? "Closed" : "Answered"}">
-      <div class="item-thumb-main">${follow}<button type="button" class="action" data-item="back">Back to Now</button></div>
+      <div class="item-thumb-main">${follow}<button type="button" class="action" data-item="back">Back to Post Office</button></div>
     </div>`;
   }
   if (!waits(item)) return "";
@@ -573,10 +573,10 @@ function head(item, place, state = null) {
       : `<button type="button" class="item-step" aria-label="${label}" disabled>${drawn}</button>`;
   const title = place.place || state?.title || outcomeOf(item) || KIND_WORD[item.kind] || kindName(item.kind);
   return `<div class="shell-head item-head">
-    <a class="shell-slot shell-back item-close" href="${BACK}" aria-label="Close, back to Now" data-item-close>${glyphSvg("close", { size: 20, strokeWidth: 1.8 })}</a>
+    <a class="shell-slot shell-back item-close" href="${BACK}" aria-label="Close, back to Post Office" data-item-close>${glyphSvg("close", { size: 20, strokeWidth: 1.8 })}</a>
     <div class="shell-title">
       <h1 class="shell-title-line">${esc(title)}</h1>
-      <span class="shell-meta">${esc(`${projectName(item)} · ${(KIND_WORD[item.kind] || kindName(item.kind)).toLowerCase()}`)}</span>
+      <span class="shell-meta">${esc(`${bylineOf(item).subject} · ${projectName(item)} · ${(KIND_WORD[item.kind] || kindName(item.kind)).toLowerCase()}`)}</span>
     </div>
     <div class="item-steps">
       ${step(place.previous, "Previous item", glyphSvg("chevronUp", { size: 18, strokeWidth: 1.8 }), "k")}
@@ -588,7 +588,7 @@ function head(item, place, state = null) {
 // A step is named only where there is an item to step to: the first ask has no
 // previous and the last has no next, and j or k on them does nothing.
 const controls = (place) => `<div class="shell-controls item-controls">
-  <a class="item-back" href="${BACK}" data-item-close>${glyphSvg("chevronBack", { size: 16, strokeWidth: 1.8 })}Now${kbd("esc")}</a>
+  <a class="item-back" href="${BACK}" data-item-close>${glyphSvg("chevronBack", { size: 16, strokeWidth: 1.8 })}Post Office${kbd("esc")}</a>
   <span class="item-hints" aria-hidden="true">${place.previous ? `<span>${kbd("k")} previous</span>` : ""}${place.next ? `<span>${kbd("j")} next</span>` : ""}</span>
 </div>`;
 
@@ -713,7 +713,7 @@ async function itemById(id) {
 // The follow-up being written on the item on screen, for Esc and the verbs.
 let following = null;
 
-export async function inbox(gen) {
+export async function inbox(gen, index) {
   const id = openId();
   const wantsFollow = hashParams().get("follow") === "1";
   // An item is read from the lists it can be in. Unread items accumulate
@@ -794,8 +794,9 @@ export async function inbox(gen) {
   paint(
     gen,
     shellHTML({
-      noIndex: true,
-      segment: "inbox",
+      ...index,
+      hasSelection: true,
+      segment: "post-office",
       stageHead: head(opened, place, state),
       stageControls: controls(place),
       stageBody: `<div class="shell-pad item-pad item-sheet${thumb ? " has-thumb" : ""}">

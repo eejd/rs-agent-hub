@@ -12,12 +12,46 @@ import { glyphSvg } from "./glyphs.mjs";
 import { pickProject, withProject } from "./projects.mjs";
 import { render, restoreFocusAfterRender } from "./router.mjs";
 import { relative } from "./time.mjs";
+import { installShellLayout, shellHTML, shellStageHead } from "./shell-layout.mjs";
 import { toast } from "./toast.mjs";
 
 export function truncateMiddle(id) {
   if (!id) return "";
   if (id.length <= 13) return id;
   return `${id.slice(0, 6)}…${id.slice(-5)}`;
+}
+
+export async function directoryScreen(gen) {
+  const { projects = [] } = await api("/api/v1/projects");
+  const pages = await Promise.all(projects.map((project) =>
+    api(`/api/v1/sessions?project=${encodeURIComponent(project.id)}`)));
+  const sessions = pages.flatMap((page) => page.sessions || []);
+  if (stale(gen)) return;
+  const sorted = [...sessions].sort((a, b) =>
+    Number(isLive(b)) - Number(isLive(a)) ||
+    Date.parse(b.last_activity || b.created_at) - Date.parse(a.last_activity || a.created_at));
+  const rows = sorted.map((session) => {
+    const name = session.session_name || session.id;
+    const harness = [...new Set((session.participants || []).map((p) => p.agent).filter(Boolean))].join(", ") || "Unknown harness";
+    return `<div class="row directory-row" data-directory-name="${esc(name.toLowerCase())}">
+      <strong>${esc(name)}</strong>
+      <span class="meta">${esc(session.project_display_name || session.project_id || "Unknown project")} · ${esc(harness)} · ${esc(stateWord(session))}</span>
+    </div>`;
+  }).join("");
+  paint(gen, shellHTML({
+    noIndex: true,
+    segment: "directory",
+    stageHead: shellStageHead("Directory", "Live sessions first, then recent"),
+    stageControls: `<div class="shell-controls"><label class="shell-filter"><input type="search" aria-label="Filter by name" placeholder="Filter by name" data-directory-filter></label></div>`,
+    stageBody: `<div class="shell-pad"><div class="directory-list">${rows || '<p class="empty">No sessions yet.</p>'}</div></div>`,
+  }));
+  installShellLayout(main);
+  main.querySelector("[data-directory-filter]")?.addEventListener("input", (event) => {
+    const query = /** @type {HTMLInputElement} */ (event.target).value.trim().toLowerCase();
+    for (const row of /** @type {NodeListOf<HTMLElement>} */ (main.querySelectorAll("[data-directory-name]"))) {
+      row.hidden = !row.dataset.directoryName.includes(query);
+    }
+  });
 }
 
 export async function sessionsScreen(selected, gen) {
