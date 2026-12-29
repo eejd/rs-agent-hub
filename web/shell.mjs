@@ -177,20 +177,24 @@ async function fillNodeLine() {
 
 // The tab bar's badge is the app's one count. The rail badge mirrors it so
 // the desktop's Now link reads the same number.
-const tabBadge = document.getElementById("tab-badge");
-const topBadge = document.getElementById("top-badge");
+let tabBadge = null;
+let topBadge = null;
 function mirrorBadge() {
   if (!tabBadge || !topBadge) return;
   topBadge.hidden = tabBadge.hidden;
   topBadge.textContent = tabBadge.textContent;
 }
-if (tabBadge && "MutationObserver" in window) {
-  new MutationObserver(mirrorBadge).observe(tabBadge, {
-    attributes: true,
-    childList: true,
-    subtree: true,
-    attributeFilter: ["hidden"],
-  });
+function watchBadge() {
+  tabBadge = document.getElementById("tab-badge");
+  topBadge = document.getElementById("top-badge");
+  if (tabBadge && "MutationObserver" in window) {
+    new MutationObserver(mirrorBadge).observe(tabBadge, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+      attributeFilter: ["hidden"],
+    });
+  }
 }
 
 // A personal space is a project a member owns, and `owner_member` is what says
@@ -289,6 +293,7 @@ export async function renderRailProjects() {
 }
 
 export function installShell() {
+  watchBadge();
   if (askedForToken) return;
   fillNodeLine();
   mirrorBadge();

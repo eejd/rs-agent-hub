@@ -9,12 +9,40 @@ import { refreshBadge } from "./events.mjs";
 import { applyPrefs, prefs } from "./prefs.mjs";
 import { installShellLayout, resetScrollCollapse, shellHTML, shellStageHead } from "./shell-layout.mjs";
 
-// The screen table, registered by the entry point. Keeping it out of this
-// module is what lets a screen ask for a render without an import cycle.
+// Every view, registered by the entry point. The routes, the rail, the tab bar,
+// More and the key help all read this one table, so adding a view or leaving
+// one out is one entry. Keeping it out of this module is what lets a screen ask
+// for a render without an import cycle.
+//
+// `places` names where a view is listed: `rail`, `foot`, `tab` or `more`.
+// `railCurrent` and `tabCurrent` name the view to mark while this one is open,
+// for a view that is reached from another.
+/** @typedef {{id: string, route: string, label: string, icon?: string, moreIcon?: string, stroke?: number, places: string[], key?: string, title?: string, railCurrent?: string, tabCurrent?: string, screen: (params: URLSearchParams, gen: number, path: string) => any}} View */
+/** @type {View[]} */
+export let views = [];
+/** @type {Record<string, View>} */
 let screens = {};
 
-export function setScreens(table) {
-  screens = table;
+export function viewIcon(view, size = 17, more = false) {
+  const drawing = more && view.moreIcon ? view.moreIcon : `<path d="${view.icon || ""}"></path>`;
+  return `<svg class="rail-glyph" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${view.stroke || 1.7}" stroke-linecap="round" stroke-linejoin="round">${drawing}</svg>`;
+}
+
+/** @param {View[]} entries */
+export function setViews(entries) {
+  views = entries;
+  screens = Object.fromEntries(entries.map((view) => [view.id, view]));
+  const rail = (view) => `<a class="rail-item" href="${view.route}" data-route="${view.id}">${viewIcon(view)} <span class="rail-label">${view.label}</span> ${view.id === "home" ? '<span class="badge rail-badge" id="top-badge" hidden></span>' : ""}${view.key ? `<span class="rail-key mono" aria-hidden="true">${view.key}</span>` : ""}</a>`;
+  const tab = (view) => `<a class="tab" href="${view.route}"><span class="tab-icon">${viewIcon(view, 22)}${view.id === "home" ? '<span class="badge" id="tab-badge" hidden></span>' : ""}</span> <span class="tab-label">${view.label}</span></a>`;
+  document.querySelector(".rail-nav").innerHTML = entries.filter((view) => view.places.includes("rail")).map(rail).join("");
+  const project = entries.find((view) => view.id === "projects");
+  const projectHeader = document.querySelector(".rail-section-header");
+  if (project && projectHeader) {
+    projectHeader.setAttribute("href", project.route);
+    projectHeader.textContent = project.label.toUpperCase();
+  }
+  document.querySelector(".rail-foot").insertAdjacentHTML("afterbegin", entries.filter((view) => view.places.includes("foot")).map(rail).join(""));
+  document.querySelector(".tabbar").innerHTML = entries.filter((view) => view.places.includes("tab")).map(tab).join("");
 }
 
 // The behavioural harness reads the router's own table to prove every screen is
@@ -53,21 +81,9 @@ function setCurrent(screen, path = "") {
   // The project-owned screens sit under the Projects tab: the segmented
   // project view has that tab on every segment, and the artifact viewer is
   // the artifact inside a project, so it keeps the tab where it was opened.
-  // The artifacts list has its own rail row. It, Settings, Storage and Members
-  // and tokens are pushed from More: on a phone More stays current while they
-  // are open.
-  const isPushedFromMore =
-    screen === "settings" ||
-    screen === "notifications" ||
-    screen === "storage" ||
-    screen === "access" ||
-    screen === "phones" ||
-    screen === "artifacts";
-  // The Inbox's address is Now showing what needs the reader, so it marks Now.
-  const own = screen === "inbox" ? "home" : screen;
-  // Notifications is pushed from Settings, so the rail keeps Settings marked.
-  const railNav = screen === "notifications" || screen === "phones" ? "settings" : own;
-  const tabNav = isPushedFromMore ? "more" : own;
+  const view = screens[screen];
+  const railNav = view?.railCurrent || screen;
+  const tabNav = view?.tabCurrent || screen;
 
   document.querySelectorAll(".tabbar a, .rail a").forEach((anchor) => {
     if (anchor.classList.contains("rail-project-item")) {
@@ -95,32 +111,13 @@ function setCurrent(screen, path = "") {
       else anchor.removeAttribute("aria-current");
     }
   });
-  const name = own === "home" ? "now" : screen;
+  const name = screen === "home" || screen === "inbox" ? "now" : screen;
   document.title = name.charAt(0).toUpperCase() + name.slice(1) + " · Agent Hub";
 }
 
 // What a failed screen is called in its header: the screen's own name, or the
 // project a project route is inside, since the failure replaces the stage that
 // would have carried the project's name.
-const TITLES = {
-  home: "Now",
-  inbox: "Now",
-  projects: "Projects",
-  feed: "Feed",
-  sessions: "Sessions",
-  session: "Sessions",
-  artifacts: "Artifacts",
-  search: "Search",
-  storage: "Storage",
-  settings: "Settings",
-  notifications: "Notifications",
-  more: "More",
-  access: "Access",
-  phones: "Phones",
-  connect: "Connect",
-  id: "Opening",
-};
-
 function failedTitle(screen, path) {
   const project = screen === "projects" ? path.split("/")[2] : "";
   if (project) {
@@ -130,7 +127,7 @@ function failedTitle(screen, path) {
       return project;
     }
   }
-  return TITLES[screen] || "Agent Hub";
+  return screens[screen]?.title || screens[screen]?.label || "Agent Hub";
 }
 
 // The failed screen keeps the shell. Retry runs the same render again, so it
@@ -172,7 +169,7 @@ export async function render() {
     // Receipts name the member unless the hub has only one, so the count is
     // known before a row is drawn. It is cached, so most renders ask nothing.
     await primeMembers();
-    refreshBadge(await screens[screen](params, gen, path));
+    refreshBadge(await screens[screen].screen(params, gen, path));
   } catch (error) {
     // A failure that lands after the reader has moved on is not theirs to see,
     // and a late refusal must not take them to Connect from somewhere else.

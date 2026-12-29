@@ -42,7 +42,7 @@ import { moreScreen } from "./more.mjs";
 import { savePrefs } from "./prefs.mjs";
 import { projectFromHash, projectScreen } from "./project.mjs";
 import { projectSettingsScreen } from "./project-settings.mjs";
-import { render, resourceRoute, setScreens } from "./router.mjs";
+import { render, resourceRoute, setViews } from "./router.mjs";
 import { searchScreen } from "./search.mjs";
 import { endSession, pruneSession, sessionInProject } from "./sessions.mjs";
 import { notificationsScreen } from "./notifications.mjs";
@@ -65,44 +65,44 @@ const toFirstProject = (segment, gen) => async () => {
   location.hash = target;
 };
 
-setScreens({
-  home: (params, gen) => now(gen),
+setViews([
+  { id: "home", route: "#/home", label: "Now", icon: "M 4 13h4l2 3h4l2-3h4 M 5 5h14l1 8v6H4v-6z", places: ["rail", "tab"], screen: (params, gen) => now(gen) },
   // The Inbox's address opens Now showing what needs the reader, so an old
   // link and the badge land on the same asks; an item's own address opens it.
-  inbox: (params, gen) => (params.get("open") ? inbox(gen) : now(gen)),
-  projects: (params, gen, path) =>
-    path.split("/")[3] === "settings" ? projectSettingsScreen(gen, path) : projectScreen(params, gen, path),
-  feed: (params, gen) => {
+  { id: "inbox", route: "#/inbox", label: "Now", places: [], railCurrent: "home", tabCurrent: "home", screen: (params, gen) => (params.get("open") ? inbox(gen) : now(gen)) },
+  { id: "projects", route: "#/projects", label: "Projects", icon: "M 4 7h6l2 2h8v10H4z", places: ["tab"], screen: (params, gen, path) =>
+    path.split("/")[3] === "settings" ? projectSettingsScreen(gen, path) : projectScreen(params, gen, path) },
+  { id: "feed", route: "#/feed", label: "Feed", places: [], screen: (params, gen) => {
     if (params.get("project")) location.hash = `#/projects/${encodeURIComponent(params.get("project"))}/feed`;
     else toFirstProject("feed", gen)();
-  },
-  sessions: (params, gen) => {
+  } },
+  { id: "sessions", route: "#/sessions", label: "Sessions", places: [], screen: (params, gen) => {
     if (params.get("project")) location.hash = `#/projects/${encodeURIComponent(params.get("project"))}/sessions`;
     else toFirstProject("sessions", gen)();
-  },
+  } },
   // `#/artifacts` is every project's artifacts in one list, narrowed to one
   // project by `?project=`; `#/artifacts/<id>` opens the artifact in its
   // project's Artifacts shell.
-  artifacts: (params, gen, path) => {
+  { id: "artifacts", route: "#/artifacts", label: "Artifacts", icon: "M 12 3.5l8.5 4.5-8.5 4.5L3.5 8z M 3.5 12l8.5 4.5 8.5-4.5 M 3.5 16l8.5 4.5 8.5-4.5", places: ["rail", "more"], tabCurrent: "more", screen: (params, gen, path) => {
     const segments = (path || "").split("/");
     if (segments[2]) return artifactRoute(params, gen, path);
     return artifactListScreen(gen);
-  },
+  } },
   // `#/session?...` is the address older links carry. A session is read
   // inside its project, so the entry resolves the project and forwards to that
   // project's sessions segment instead of painting a bare detail.
-  session: (params, gen) => sessionInProject(params, gen),
-  search: (params, gen) => searchScreen(params.get("q"), gen),
-  storage: (params, gen) => storageScreen(gen),
-  settings: (params, gen) => settingsScreen(gen),
-  notifications: (params, gen) => notificationsScreen(gen),
-  more: (params, gen) => moreScreen(gen),
-  access: (params, gen) => accessScreen(gen),
-  phones: (params, gen) => phonesScreen(gen),
-  connect: (params, gen) => connectScreen(params, gen),
+  { id: "session", route: "#/session", label: "Sessions", places: [], screen: (params, gen) => sessionInProject(params, gen) },
+  { id: "search", route: "#/search", label: "Search", icon: "M 11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M 16 16l4 4", places: ["rail", "tab"], key: "/", screen: (params, gen) => searchScreen(params.get("q"), gen) },
+  { id: "storage", route: "#/storage", label: "Storage", icon: "M 4 7c0-1.6 3.6-3 8-3s8 1.4 8 3-3.6 3-8 3-8-1.4-8-3z M 4 7v10c0 1.6 3.6 3 8 3s8-1.4 8-3V7", moreIcon: '<ellipse cx="12" cy="6" rx="7" ry="3"></ellipse><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"></path><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"></path>', places: ["foot", "more"], tabCurrent: "more", screen: (params, gen) => storageScreen(gen) },
+  { id: "access", route: "#/access", label: "Members and tokens", title: "Access", icon: "M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M11 12l9-9M17 6l3 3M15 8l2 2", places: ["more"], tabCurrent: "more", screen: (params, gen) => accessScreen(gen) },
+  { id: "settings", route: "#/settings", label: "Settings", icon: "M 12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M 12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7", places: ["foot", "more"], tabCurrent: "more", screen: (params, gen) => settingsScreen(gen) },
+  { id: "notifications", route: "#/notifications", label: "Notifications", places: [], railCurrent: "settings", tabCurrent: "more", screen: (params, gen) => notificationsScreen(gen) },
+  { id: "more", route: "#/more", label: "More", icon: "M4 7h16M4 12h16M4 17h16", stroke: 1.8, places: ["tab"], screen: (params, gen) => moreScreen(gen) },
+  { id: "phones", route: "#/phones", label: "Phones", places: [], railCurrent: "settings", tabCurrent: "more", screen: (params, gen) => phonesScreen(gen) },
+  { id: "connect", route: "#/connect", label: "Connect", places: [], screen: (params, gen) => connectScreen(params, gen) },
   // `#/id/<id>` is the short address for any resource; the hub names its route.
-  id: (params, gen, path) => resourceRoute(path, gen),
-});
+  { id: "id", route: "#/id", label: "Opening", places: [], screen: (params, gen, path) => resourceRoute(path, gen) },
+]);
 
 // What a failed write says. The detail is the hub's own; the sentence around
 // it states that the screen is as it was.

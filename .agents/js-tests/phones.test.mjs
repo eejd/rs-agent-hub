@@ -46,7 +46,8 @@ if (!document.querySelector('meta[name="theme-color"]')) {
 }
 
 const { phonesScreen } = await import("../../web/phones.mjs");
-const { render, setScreens } = await import("../../web/router.mjs");
+const { render, setViews } = await import("../../web/router.mjs");
+document.body.insertAdjacentHTML("beforeend", '<div class="rail-nav"></div><div class="rail-foot"></div><nav class="tabbar"></nav>');
 
 function tick() {
   stream.ticks += 1;
@@ -83,7 +84,7 @@ beforeEach(async () => {
   hub.listing = { enabled: true, relay: false, devices: [] };
   hub.gate = null;
   stream.open = true;
-  setScreens({ phones: (_params, gen) => phonesScreen(gen) });
+  setViews([{ id: "phones", route: "#/phones", label: "Phones", places: [], screen: (_params, gen) => phonesScreen(gen) }]);
   window.location.hash = "#/phones";
 });
 

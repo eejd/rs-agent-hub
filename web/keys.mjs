@@ -6,6 +6,7 @@
 import { main } from "./dom.mjs";
 import { prefs } from "./prefs.mjs";
 import { asideAvailable, toggleAside } from "./shell-layout.mjs";
+import { views } from "./router.mjs";
 
 // What a key does to a row, found in the markup the screens already paint: the
 // row's own link is what Enter follows, and the two verbs are the buttons the
@@ -38,8 +39,9 @@ const screens = {
 // The list of shortcuts lives here rather than in Settings: the map is the
 // thing that knows them, the panel opens from any screen, and Settings belongs
 // to the screen that owns it.
+/** @type {Array<[string | (() => string), string | (() => string)]>} */
 const SHORTCUTS = [
-  ["/", "Focus the list's filter, or search"],
+  [() => views.find((view) => view.id === "search")?.key || "/", () => `Focus the list's filter, or ${(views.find((view) => view.id === "search")?.label || "Search").toLowerCase()}`],
   ["j", "Next row, or the next item on an opened item"],
   ["k", "Previous row, or the previous item"],
   ["Enter", "Open the selected row"],
@@ -53,7 +55,7 @@ const SHORTCUTS = [
   ["f", "Follow up on an answered item, or on the ask the toast names"],
   ["v", "Ask the agent on an opened ask whether it is still relevant"],
   ["m", "Ask the agent on an opened ask for more"],
-  ["q", "Show or hide the quiet tier on Now"],
+  ["q", () => `Show or hide the quiet tier on ${views.find((view) => view.id === "home")?.label || "Now"}`],
   ["E", "Mark everything since you looked as seen"],
   ["c", "Toggle the comments aside"],
   ["Esc", "Close what is on top"],
@@ -215,7 +217,7 @@ function focusSearch(event) {
     return;
   }
   wantSearch = true;
-  location.hash = "#/search";
+  location.hash = views.find((view) => view.id === "search")?.route || "#/search";
 }
 
 function openRow(event) {
@@ -289,10 +291,10 @@ function buildPanel() {
   for (const [key, what] of SHORTCUTS) {
     const term = document.createElement("dt");
     const mark = document.createElement("kbd");
-    mark.textContent = key;
+    mark.textContent = typeof key === "function" ? key() : key;
     term.appendChild(mark);
     const said = document.createElement("dd");
-    said.textContent = what;
+    said.textContent = typeof what === "function" ? what() : what;
     list.append(term, said);
   }
   const note = document.createElement("p");
