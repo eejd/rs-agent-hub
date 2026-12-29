@@ -30,6 +30,7 @@ fn config() -> Config {
         enrol_enabled: true,
         enrol_pending_max: 20,
         enrol_pending_ttl: std::time::Duration::from_secs(24 * 60 * 60),
+        human_answers_only: false,
         trusted_proxies: Vec::new(),
         notify: None,
         notify_delivery: Default::default(),

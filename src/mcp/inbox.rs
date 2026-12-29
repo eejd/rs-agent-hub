@@ -14,6 +14,7 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Duration, Instant};
 
+use crate::author::AuthorKind;
 use crate::error::Error;
 use crate::limits::{FEED_LIMIT_DEFAULT, FEED_LIMIT_MAX};
 use crate::policy::{self, Access};
@@ -144,7 +145,9 @@ impl HubServer {
     #[tool(
         description = "Answer a question and resolve its inbox item. Pass the \
                        question_id returned by question_post, which is the \
-                       question event's id. The result's url is the \
+                       question event's id. A hub set to take answers from \
+                       the human only refuses this from an agent, and the \
+                       question stays open. The result's url is the \
                        question's."
     )]
     async fn answer_post(
@@ -180,6 +183,13 @@ impl HubServer {
             )
             .await
             .map_err(to_error_data)?;
+        // After the project check, so a caller who may not reach the project
+        // learns only that.
+        if self.state.config.human_answers_only && !principal.is_admin() {
+            return Err(to_error_data(Error::Forbidden(
+                "this hub takes answers from the human only; the question stays open".to_string(),
+            )));
+        }
         self.state.settle_before_read().await;
         let event_id = questions::answer(
             &self.state.db,
@@ -226,8 +236,10 @@ impl HubServer {
                        human's nudge resets; a third is refused as rate_limited. \
                        An ask the human already answered or that closed at its \
                        deadline is a conflict, which means the answer exists: \
-                       read it with inbox_read. Returns event_id, the ask's \
-                       url and the ask's status, open or resolved."
+                       read it with inbox_read. On a hub set to take answers \
+                       from the human only, only the member who asked or an \
+                       admin may withdraw an ask. Returns event_id, the ask's url and \
+                       the ask's status, open or resolved."
     )]
     async fn ask_respond(
         &self,
@@ -257,6 +269,19 @@ impl HubServer {
             )
             .await
             .map_err(to_error_data)?;
+        // A withdrawal closes the ask to the human, so it belongs to the
+        // member who asked. A row older than members holds only a label, which
+        // proves nothing about who asked.
+        if self.state.config.human_answers_only
+            && params.response == "withdraw"
+            && !principal.is_admin()
+            && !(ask.author.kind == AuthorKind::Participant
+                && ask.author.member.as_deref() == principal.member())
+        {
+            return Err(to_error_data(Error::Forbidden(
+                "only the member who asked may withdraw this ask".to_string(),
+            )));
+        }
         self.state.settle_before_read().await;
         let replied = questions::respond(
             &self.state.db,
