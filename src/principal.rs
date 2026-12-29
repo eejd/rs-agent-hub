@@ -9,10 +9,9 @@
 //! surface is the human's, so it accepts only the admin token. Widening one to
 //! serve the other would hand members the control surface.
 //!
-//! A reviewer stands between them: a member the operator names in
-//! `HUB_REVIEWERS`, whose token is the human's for the questions of the
-//! projects it is granted ([`Auth::resolve_review`]). Every other resolver
-//! refuses it, so a surface is closed to it unless it asks for it.
+//! The review routes take one more token, which the operator sets for an app
+//! that shows the human their questions ([`Auth::resolve_review`]). No other
+//! resolver knows it.
 //!
 //! A request that arrives over a paired phone's Tendril session carries no
 //! token: the session is the credential. The phone transport runs the request
@@ -173,13 +172,11 @@ impl Principal {
         }
     }
 
-    /// The human with a reviewer's token: what it writes is the human's, and
-    /// the grants of `member` say which projects it reaches.
-    pub fn reviewer(member: &str, token_hash: &str) -> Self {
+    /// The human with the reviewer's token: what it writes is the human's, but
+    /// it reaches only questions of the projects the operator listed.
+    pub fn reviewer() -> Self {
         Self {
             is_admin: false,
-            member: Some(member.to_string()),
-            token_hash: Some(token_hash.to_string()),
             ..Self::human()
         }
     }
@@ -314,8 +311,7 @@ pub struct Auth {
     /// Whether the bind is loopback, which is the only place the hub resolves
     /// a principal without a token.
     loopback: bool,
-    /// The members whose token is the human's on the review routes.
-    reviewers: Vec<String>,
+    reviewer_token: Option<String>,
 }
 
 impl Auth {
@@ -324,7 +320,7 @@ impl Auth {
         Self {
             admin_token: config.admin_token.clone(),
             loopback: config.bind.ip().is_loopback(),
-            reviewers: config.reviewers.clone(),
+            reviewer_token: config.reviewer.as_ref().map(|r| r.token.clone()),
         }
     }
 
@@ -357,8 +353,7 @@ impl Auth {
     ///
     /// A pending member's token is a principal in the pending state: it may
     /// enrol and ask who it is, nothing else. A revoked or replaced token and
-    /// an unknown one are refused with their own reason. So is a reviewer's:
-    /// it is the human's, and no agent may act with it.
+    /// an unknown one are refused with their own reason.
     pub async fn resolve_agent(
         &self,
         db: &turso::Database,
@@ -373,11 +368,6 @@ impl Auth {
         let hash = identity::hash_token(presented);
         match identity::resolve_member_token(db, &hash).await? {
             Some(resolved) => match resolved.state {
-                identity::TokenState::Active if self.is_reviewer(&resolved.member) => {
-                    Err(Error::Forbidden(
-                        "a reviewer's token only reads and answers questions".to_string(),
-                    ))
-                }
                 identity::TokenState::Active => Ok(Principal::for_member(
                     &resolved.member,
                     &resolved.token_hash,
@@ -440,39 +430,16 @@ impl Auth {
         Ok(principal)
     }
 
-    /// Whether the operator named `member` a reviewer.
-    pub fn is_reviewer(&self, member: &str) -> bool {
-        self.reviewers.iter().any(|reviewer| reviewer == member)
-    }
-
-    /// Resolve a token for the review routes: whoever
-    /// [`Auth::require_admin`] admits, or a reviewer.
-    pub async fn resolve_review(
-        &self,
-        db: &turso::Database,
-        token: Option<&str>,
-    ) -> Result<Principal> {
-        let refused = match self.require_admin(token) {
-            Ok(principal) => return Ok(principal),
-            Err(refused) => refused,
-        };
-        let Some(presented) = token else {
-            return Err(refused);
-        };
-        let hash = identity::hash_token(presented);
-        match identity::resolve_member_token(db, &hash).await? {
-            Some(resolved) if self.is_reviewer(&resolved.member) => match resolved.state {
-                identity::TokenState::Active => {
-                    Ok(Principal::reviewer(&resolved.member, &resolved.token_hash))
+    /// Resolve a token for the review routes: whoever [`Auth::require_admin`]
+    /// admits, or the reviewer's token.
+    pub fn resolve_review(&self, token: Option<&str>) -> Result<Principal> {
+        self.require_admin(token)
+            .or_else(|refused| match (&self.reviewer_token, token) {
+                (Some(expected), Some(presented)) if constant_time_eq(expected, presented) => {
+                    Ok(Principal::reviewer())
                 }
-                identity::TokenState::Revoked => Err(Error::Credential(
-                    CredentialReason::TokenRevoked,
-                    "this reviewer's token was revoked or replaced".to_string(),
-                )),
-                identity::TokenState::Pending => Err(refused),
-            },
-            _ => Err(refused),
-        }
+                _ => Err(refused),
+            })
     }
 
     /// Resolve a token for the REST control surface: the admin token only.
@@ -587,7 +554,7 @@ mod tests {
         let auth = Auth {
             admin_token: Some("secret".to_string()),
             loopback: false,
-            reviewers: Vec::new(),
+            reviewer_token: None,
         };
         assert!(auth.require_admin(None).is_err(), "no token, no phone");
         let on_phone = as_phone("dev_0011223344556677".to_string(), async {

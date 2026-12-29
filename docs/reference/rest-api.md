@@ -276,32 +276,24 @@ header is absent. On a loopback hub with no admin token, a caller with no token
 is the member `loopback`, as it is on MCP. The admin token is refused with `403`, since the admin has no attention queue, and a
 missing or unknown token is `401`.
 
-### A reviewer's token
+### The reviewer's token
 
-An app that shows the human their questions does not need the admin token. Name a
-member in `HUB_REVIEWERS`, and its token is the human's on these routes, for the
-questions of the projects the member is granted:
+An app that shows the human their questions does not need the admin token. Set
+`HUB_REVIEWER_TOKEN` to a long random value and `HUB_REVIEWER_PROJECTS` to the
+ids of the projects it is for, and restart the hub. The token is then the
+human's on these routes, for the questions of those projects:
 
 - `GET /api/v1/inbox`, `/api/v1/inbox/:id` and `/api/v1/inbox/:id/thread`
 - `POST /api/v1/questions/:id/answer`, `/api/v1/inbox/:id/nudge` and
   `/api/v1/inbox/:id/follow-up`
-- `GET /api/v1/me/review`: `reviewer`, the member, and `projects`, the ids it is
-  granted. Both are null for the admin, who reaches everything.
+- `GET /api/v1/me/review`: `projects`, the ids it reaches, or null for the
+  admin, who reaches all
 
-Every other route that needs a credential refuses it, but for
-`GET /api/v1/enrol/status`, which tells any token its own state. So does the MCP
-endpoint, so no agent can act with it. Approvals are refused too, and whatever the token does not reach gets
-the same `403` whether it exists or not. What it writes is the human's,
-`HUB_ANSWERS=human` included, and the hub's log says which reviewer wrote it.
-
-1. Create a member for the reviewer alone with `POST /api/v1/members`. An
-   agent's member would lose its access to the MCP endpoint.
-2. Grant it each project with `POST /api/v1/members/:id/grants`. It needs the
-   grant for a project that is not confidential as well.
-3. Set `HUB_REVIEWERS` to its id and restart the hub. Nobody can enrol under
-   that id from then on.
-4. Issue its token with `POST /api/v1/members/:id/token`. `DELETE` on the same
-   route revokes it at once.
+No other route knows it, nor does the MCP endpoint, so no agent can act with it.
+Approvals stay hidden, also where a question follows from one, and whatever the
+token does not reach gets the same `403` whether it exists or not. What it
+writes is the human's, `HUB_ANSWERS=human` included, and the hub's log says that
+it came with this token. To revoke it, change it and restart the hub.
 
 ## Members and enrolment
 

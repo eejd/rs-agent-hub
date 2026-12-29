@@ -8,9 +8,9 @@ software release notes and the repository changelog.
 
 ### An app can show the human their questions without the admin token
 
-* **Update**: [REST API](/reference/rest-api.md) gains "A reviewer's token" and
-  `GET /api/v1/me/review`, and [Configuration](/reference/configuration.md) the
-  `reviewers` setting.
+* **Update**: [REST API](/reference/rest-api.md) gains "The reviewer's token"
+  and `GET /api/v1/me/review`, and [Configuration](/reference/configuration.md)
+  the `reviewer_token` and `reviewer_projects` settings.
 
 ## 2026-11-30
 

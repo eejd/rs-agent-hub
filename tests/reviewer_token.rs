@@ -2,7 +2,7 @@
 //! nothing for anything else.
 
 use agent_hub::app::AppState;
-use agent_hub::config::Config;
+use agent_hub::config::{Config, Reviewer};
 use agent_hub::http::router;
 use agent_hub::mcp::http_router;
 use agent_hub::store::{identity, inbox, projects};
@@ -39,6 +39,10 @@ async fn rest(
         .await
         .expect("response");
     let status = response.status();
+    // A stream has no end to wait for.
+    if response.headers()[header::CONTENT_TYPE] == "text/event-stream" {
+        return (status, Value::Null);
+    }
     let text = text_body(response).await;
     (status, serde_json::from_str(&text).unwrap_or(Value::Null))
 }
@@ -77,18 +81,22 @@ fn initialize() -> Value {
         "protocolVersion":PROTOCOL_VERSION,"capabilities":{},"clientInfo":{"name":"claude-code","version":"0"}}})
 }
 
+const PERSON: &str = "the-persons-token";
+
 struct World {
     state: TestState,
-    person: String,
     agent: String,
 }
 
-/// A hub where `person` reviews project `mine` and `box` works in `mine` and
-/// `other`, neither of which is confidential.
+/// A hub whose reviewer reaches project `mine`, and where `box` works in `mine`
+/// and `other`.
 async fn world(tag: &str) -> World {
     let state = common::state::open_with(tag, |config| {
         config.human_answers_only = true;
-        config.reviewers = vec!["person".to_string()];
+        config.reviewer = Some(Reviewer {
+            token: PERSON.to_string(),
+            projects: vec!["mine".to_string()],
+        });
     })
     .await;
     for project in ["mine", "other"] {
@@ -96,29 +104,15 @@ async fn world(tag: &str) -> World {
             .await
             .expect("project");
     }
-    let mut tokens = Vec::new();
-    for member in ["person", "box"] {
-        identity::create_member(&state.db, member, member)
-            .await
-            .expect("member");
-        tokens.push(
-            identity::issue_member_token(&state.db, member)
-                .await
-                .expect("token")
-                .0
-                .token,
-        );
-    }
-    identity::add_grant(&state.db, "person", "mine")
+    identity::create_member(&state.db, "box", "box")
         .await
-        .expect("grant");
-    let agent = tokens.pop().expect("box");
-    let person = tokens.pop().expect("person");
-    World {
-        state,
-        person,
-        agent,
-    }
+        .expect("member");
+    let agent = identity::issue_member_token(&state.db, "box")
+        .await
+        .expect("token")
+        .0
+        .token;
+    World { state, agent }
 }
 
 impl World {
@@ -165,7 +159,7 @@ impl World {
     }
 
     async fn as_person(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        rest(&self.state, &self.person, method, path, body).await
+        rest(&self.state, PERSON, method, path, body).await
     }
 }
 
@@ -176,7 +170,7 @@ async fn a_reviewer_reads_and_answers_as_the_human() {
 
     let (status, scope) = w.as_person("GET", "/api/v1/me/review", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(scope, json!({"reviewer":"person","projects":["mine"]}));
+    assert_eq!(scope, json!({"projects":["mine"]}));
     let (_, scope) = rest(
         &w.state,
         ADMIN_TOKEN,
@@ -185,7 +179,7 @@ async fn a_reviewer_reads_and_answers_as_the_human() {
         Value::Null,
     )
     .await;
-    assert_eq!(scope, json!({"reviewer":null,"projects":null}));
+    assert_eq!(scope, json!({"projects":null}));
 
     let (status, _) = w
         .as_person(
@@ -300,27 +294,13 @@ async fn a_reviewer_sees_no_other_project_and_no_approval() {
         assert_eq!(item.status, "action");
         assert!(item.nudge.is_none());
     }
-
-    identity::remove_grant(&w.state.db, "person", "mine")
-        .await
-        .expect("ungrant");
-    let (status, _) = w
-        .as_person(
-            "POST",
-            &format!("/api/v1/questions/{mine}/answer"),
-            json!({"body":"x"}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
 /// Every route the hub serves refuses the token, but for those that review and
 /// those that ask for no credential.
 #[tokio::test]
 async fn a_reviewers_token_opens_nothing_else() {
-    const REVIEW: [(&str, &str); 8] = [
-        // Tells any token its own state.
-        ("GET", "/api/v1/enrol/status"),
+    const REVIEW: [(&str, &str); 7] = [
         ("GET", "/api/v1/me/review"),
         ("GET", "/api/v1/inbox"),
         ("GET", "/api/v1/inbox/{event_id}"),
@@ -361,77 +341,94 @@ async fn a_reviewers_token_opens_nothing_else() {
     assert_eq!(reached, Vec::<String>::new());
 
     let (status, session, body) =
-        mcp(&http_router(w.state.clone()), &w.person, None, initialize()).await;
+        mcp(&http_router(w.state.clone()), PERSON, None, initialize()).await;
     assert!(
         status.is_client_error() && session.is_none(),
         "{status} {body}"
     );
 }
 
+/// A question and an approval that follow from each other: the reviewer reads
+/// the question's side only.
 #[tokio::test]
-async fn a_revoked_token_an_agents_and_an_unlisted_members_are_refused() {
-    let w = world("reviewer-revoked").await;
-    let (status, _) = rest(&w.state, &w.agent, "GET", "/api/v1/inbox", Value::Null).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-
+async fn an_approval_in_the_family_stays_hidden() {
+    let w = world("reviewer-family").await;
+    let approval = w
+        .ask(
+            "signal_append",
+            json!({"project_id":"mine","kind":"approval","summary":"Deploy the secret plan?"}),
+        )
+        .await;
+    let question = w
+        .ask(
+            "question_post",
+            json!({"project_id":"mine","subject":"When?","parent_id":approval}),
+        )
+        .await;
     let (status, _) = rest(
         &w.state,
         ADMIN_TOKEN,
-        "DELETE",
-        "/api/v1/members/person/token",
-        Value::Null,
+        "POST",
+        &format!("/api/v1/approvals/{approval}/decision"),
+        json!({"decision":"decline","note":"secret note"}),
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, problem) = w.as_person("GET", "/api/v1/inbox", Value::Null).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(problem["details"]["reason"], "token_revoked");
+    assert_eq!(status, StatusCode::OK);
+
+    for path in [
+        "/api/v1/inbox".to_string(),
+        format!("/api/v1/inbox/{question}"),
+        format!("/api/v1/inbox/{question}/thread"),
+    ] {
+        let (_, whole) = rest(&w.state, ADMIN_TOKEN, "GET", &path, Value::Null).await;
+        assert!(whole.to_string().contains(&approval), "{path}: {whole}");
+        let (status, part) = w.as_person("GET", &path, Value::Null).await;
+        let part = part.to_string();
+        assert_eq!(status, StatusCode::OK);
+        assert!(part.contains("When?"), "{path}: {part}");
+        assert!(
+            !part.contains("secret") && !part.contains(&approval),
+            "{path}: {part}"
+        );
+    }
 }
 
 #[tokio::test]
-async fn nobody_enrols_under_a_reviewers_name() {
-    let state = common::state::open_with("reviewer-enrol", |config| {
-        config.reviewers = vec!["person".to_string()];
-    })
-    .await;
-    let enrol = |body: Value| rest_unsigned(&state, body);
-    let (status, _) = enrol(json!({"member":"person","display_name":"Box","why":"work"})).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let (status, _) = enrol(json!({"display_name":"Person","why":"work"})).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    let (status, _) = enrol(json!({"member":"box","display_name":"Box","why":"work"})).await;
-    assert_eq!(status, StatusCode::ACCEPTED);
-    let (status, _) = rest(
-        &state,
-        ADMIN_TOKEN,
-        "POST",
-        "/api/v1/enrol/box/approve",
-        json!({"member":"person"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-}
-
-async fn rest_unsigned(state: &AppState, body: Value) -> (StatusCode, Value) {
-    rest(state, "none", "POST", "/api/v1/enrol", body).await
+async fn an_agents_token_reviews_nothing() {
+    let w = world("reviewer-agent").await;
+    for path in ["/api/v1/inbox", "/api/v1/me/review"] {
+        let (status, _) = rest(&w.state, &w.agent, "GET", path, Value::Null).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 }
 
 #[test]
-fn the_setting_lists_members() {
-    let resolve = |reviewers: Option<&str>| {
-        let home = common::temp::TempDir::new("reviewer-config");
+fn the_token_and_its_projects_are_set_together() {
+    let home = common::temp::TempDir::new("reviewer-config");
+    let resolve = |token: Option<&str>, projects: Option<&str>| {
         Config::resolve(&|key: &str| match key {
             "HOME" => Some(home.display().to_string()),
             "AGENT_HUB_SYSTEM_CONFIG" => Some(home.join("none").display().to_string()),
-            "HUB_REVIEWERS" => reviewers.map(str::to_string),
+            "HUB_ADMIN_TOKEN" => Some("admin".to_string()),
+            "HUB_REVIEWER_TOKEN" => token.map(str::to_string),
+            "HUB_REVIEWER_PROJECTS" => projects.map(str::to_string),
             _ => None,
         })
-        .map(|config| config.reviewers)
+        .map(|config| config.reviewer)
     };
-    assert_eq!(resolve(None).expect("default"), Vec::<String>::new());
-    assert_eq!(resolve(Some("ann, bo")).expect("two"), ["ann", "bo"]);
-    for bad in ["human", "local", "Ann Lee"] {
-        assert!(resolve(Some(bad)).is_err(), "{bad}");
+    assert!(resolve(None, None).expect("unset").is_none());
+    let reviewer = resolve(Some("t"), Some("a, b"))
+        .expect("both")
+        .expect("set");
+    assert_eq!(reviewer.projects, ["a", "b"]);
+    assert!(!format!("{reviewer:?}").contains("\"t\""));
+    for (token, projects) in [
+        (Some("t"), None),
+        (Some("t"), Some(" , ")),
+        (None, Some("a")),
+        (Some("t"), Some("a/b")),
+        (Some("admin"), Some("a")),
+    ] {
+        assert!(resolve(token, projects).is_err(), "{token:?} {projects:?}");
     }
 }

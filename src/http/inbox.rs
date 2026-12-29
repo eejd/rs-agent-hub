@@ -14,7 +14,6 @@ use crate::http::problem::{Problem, ProblemPath, ProblemQuery, json_body};
 use crate::policy;
 use crate::principal::Principal;
 use crate::store::home::{self as home_store, Home};
-use crate::store::identity;
 use crate::store::inbox::{self as inbox_store, InboxItem};
 use crate::store::questions as question_store;
 
@@ -23,74 +22,71 @@ use crate::store::questions as question_store;
 /// more a project holds when its unseen count is larger than what is shown.
 const HOME_RECENT_LIMIT: i64 = 50;
 
-/// The human behind a call on the ask `event_id`: the admin for any, a reviewer
-/// for a question in a project it is granted. Whatever else it asks for gets
-/// one refusal, so it does not learn what exists.
+/// The projects the reviewer reaches, or `None` for the admin, who reaches all.
+fn reviewed<'a>(state: &'a AppState, principal: &Principal) -> Option<&'a [String]> {
+    if principal.is_admin() {
+        return None;
+    }
+    let reviewer = state.config.reviewer.as_ref();
+    Some(reviewer.map_or(&[], |reviewer| &reviewer.projects))
+}
+
+/// The human behind a call on the ask `event_id`: the admin for any, the
+/// reviewer for a question in one of its projects. Whatever else it asks for
+/// gets one refusal, so the token does not tell what exists.
 async fn reviewer_of(
     state: &AppState,
     headers: &HeaderMap,
     event_id: &str,
 ) -> std::result::Result<Principal, Problem> {
-    let principal = crate::http::auth::review(state, headers).await?;
-    if principal.is_admin() {
+    let principal = crate::http::auth::review(state, bearer_token(headers).as_deref())?;
+    let Some(projects) = reviewed(state, &principal) else {
         return Ok(principal);
-    }
+    };
     let ask = inbox_store::get(&state.db, event_id)
         .await
-        .map_err(|err| Problem::from_error(&err))?
-        .filter(|ask| ask.kind == "question")
-        .ok_or_else(|| Problem::from_error(&policy::denied()))?;
-    policy::authorize_review(&state.db, &principal, &ask.project_id)
-        .await
         .map_err(|err| Problem::from_error(&err))?;
-    Ok(principal)
-}
-
-/// Log which reviewer wrote an event. The feed shows it as the human's.
-fn log_reviewer(principal: &Principal, event_id: &str) {
-    if let Some(reviewer) = principal.member() {
-        tracing::info!(%reviewer, %event_id, "written with a reviewer's token");
+    match ask {
+        Some(ask) if ask.kind == "question" && projects.contains(&ask.project_id) => Ok(principal),
+        _ => Err(Problem::from_error(&policy::denied())),
     }
 }
 
-/// What a client's token may review.
+/// Log an event the reviewer wrote. The feed shows it as the human's.
+fn log_reviewer(principal: &Principal, event_id: &str) {
+    if !principal.is_admin() {
+        tracing::info!(%event_id, "written with the reviewer's token");
+    }
+}
+
+/// An entry as the caller may see it. The one it follows from may be an
+/// approval, which the reviewer does not see.
+fn shown(principal: &Principal, item: InboxItem) -> InboxItem {
+    InboxItem {
+        parent: item.parent.filter(|_| principal.is_admin()),
+        ..item
+    }
+}
+
+/// What the caller's token may review.
 #[derive(Debug, Serialize)]
 pub struct ReviewScope {
-    /// The reviewer the token names. Null for the admin.
-    pub reviewer: Option<String>,
-    /// The projects it is granted. Null when it reaches every project.
+    /// The projects it reaches. Null when it reaches every project.
     pub projects: Option<Vec<String>>,
 }
 
 /// `GET /api/v1/me/review`
 ///
-/// What the caller may read and answer, so a client can tell a project it is
-/// not granted from one with no questions.
+/// The projects whose questions the caller may read and answer, so a client
+/// can tell one it does not reach from one with no questions.
 pub async fn scope(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> std::result::Result<Json<ReviewScope>, Problem> {
-    let principal = crate::http::auth::review(&state, &headers).await?;
+    let principal = crate::http::auth::review(&state, bearer_token(&headers).as_deref())?;
     Ok(Json(ReviewScope {
-        reviewer: principal.member().map(str::to_string),
-        projects: granted(&state, &principal).await?,
+        projects: reviewed(&state, &principal).map(<[String]>::to_vec),
     }))
-}
-
-/// The projects a reviewer is granted, or `None` for the admin.
-async fn granted(
-    state: &AppState,
-    principal: &Principal,
-) -> std::result::Result<Option<Vec<String>>, Problem> {
-    let Some(member) = principal.member() else {
-        return Ok(None);
-    };
-    let grants = identity::list_grants(&state.db, member)
-        .await
-        .map_err(|err| Problem::from_error(&err))?;
-    Ok(Some(
-        grants.into_iter().map(|grant| grant.project_id).collect(),
-    ))
 }
 
 /// The optional filters for an inbox listing.
@@ -267,7 +263,7 @@ pub async fn list(
     headers: HeaderMap,
     ProblemQuery(params): ProblemQuery<InboxParams>,
 ) -> std::result::Result<Json<InboxList>, Problem> {
-    let principal = crate::http::auth::review(&state, &headers).await?;
+    let principal = crate::http::auth::review(&state, bearer_token(&headers).as_deref())?;
 
     let status = params.status.as_deref().filter(|status| !status.is_empty());
     let project = params
@@ -289,13 +285,16 @@ pub async fn list(
 
     let limit = params.limit.unwrap_or(crate::limits::FEED_LIMIT_DEFAULT);
     state.settle_before_read().await;
-    let items = match granted(&state, &principal).await? {
+    let items = match reviewed(&state, &principal) {
         None => inbox_store::list(&state.db, status, project, limit).await,
-        Some(granted) => {
-            inbox_store::list_questions(&state.db, status, project, limit, &granted).await
+        Some(projects) => {
+            inbox_store::list_questions(&state.db, status, project, limit, projects).await
         }
     }
-    .map_err(|err| Problem::from_error(&err))?;
+    .map_err(|err| Problem::from_error(&err))?
+    .into_iter()
+    .map(|item| shown(&principal, item))
+    .collect();
 
     Ok(Json(InboxList { items }))
 }
@@ -341,13 +340,13 @@ pub async fn item(
     ProblemPath(event_id): ProblemPath<String>,
     headers: HeaderMap,
 ) -> std::result::Result<Json<InboxItem>, Problem> {
-    reviewer_of(&state, &headers, &event_id).await?;
+    let principal = reviewer_of(&state, &headers, &event_id).await?;
 
     state.settle_before_read().await;
     inbox_store::get(&state.db, &event_id)
         .await
         .map_err(|err| Problem::from_error(&err))?
-        .map(Json)
+        .map(|item| Json(shown(&principal, item)))
         .ok_or_else(|| {
             Problem::from_error(&Error::NotFound(format!(
                 "event {event_id} has no inbox entry"
@@ -367,13 +366,19 @@ pub async fn thread(
     ProblemPath(event_id): ProblemPath<String>,
     headers: HeaderMap,
 ) -> std::result::Result<Json<inbox_store::Thread>, Problem> {
-    reviewer_of(&state, &headers, &event_id).await?;
+    let principal = reviewer_of(&state, &headers, &event_id).await?;
 
     state.settle_before_read().await;
     inbox_store::thread(&state.db, &event_id)
         .await
         .map_err(|err| Problem::from_error(&err))?
-        .map(Json)
+        .map(|thread| {
+            Json(if principal.is_admin() {
+                thread
+            } else {
+                thread.questions_only(&event_id)
+            })
+        })
         .ok_or_else(|| {
             Problem::from_error(&Error::NotFound(format!(
                 "event {event_id} is not a question or an approval"

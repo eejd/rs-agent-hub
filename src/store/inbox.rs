@@ -226,6 +226,28 @@ pub struct Thread {
     pub entries: Vec<ThreadEntry>,
 }
 
+impl Thread {
+    /// The family as the reader of the question `event_id` sees it who may not
+    /// see approvals: without them, what was said on them, and their ids.
+    pub fn questions_only(mut self, event_id: &str) -> Self {
+        let questions: std::collections::HashSet<String> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == "question")
+            .map(|entry| entry.event_id.clone())
+            .collect();
+        self.entries
+            .retain(|entry| questions.contains(&entry.ask_id));
+        for entry in &mut self.entries {
+            entry.parent_id = entry.parent_id.take().filter(|id| questions.contains(id));
+        }
+        if !questions.contains(&self.event_id) {
+            self.event_id = event_id.to_string();
+        }
+        self
+    }
+}
+
 /// One message of an ask family.
 #[derive(Debug, Clone, Serialize)]
 pub struct ThreadEntry {
@@ -401,14 +423,13 @@ pub async fn list_visible(
     .items)
 }
 
-/// The questions of the `granted` projects, newest first, as the human sees
-/// them. This is a reviewer's whole inbox.
+/// The questions of `projects`, newest first, as the human sees them.
 pub async fn list_questions(
     db: &Database,
     status: Option<&str>,
     project_id: Option<&str>,
     limit: i64,
-    granted: &[String],
+    projects: &[String],
 ) -> Result<Vec<InboxItem>> {
     let listing = Listing {
         scope: Some(AskedIn::Questions),
@@ -421,7 +442,7 @@ pub async fn list_questions(
         None,
         None,
         limit,
-        Some(granted),
+        Some(projects),
         listing,
     )
     .await?
