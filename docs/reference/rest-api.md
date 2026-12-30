@@ -35,6 +35,7 @@ DELETE /api/v1/devices/:id
 GET    /api/v1/devices/me
 DELETE /api/v1/devices/me
 GET    /api/v1/me/pending?session=&limit=&wait=&after=
+GET    /api/v1/me/review
 GET    /api/v1/feed
 GET    /api/v1/projects
 POST   /api/v1/projects
@@ -274,6 +275,25 @@ The token must be a member's. The agent is `X-Agent-Id`, or `cli` when the
 header is absent. On a loopback hub with no admin token, a caller with no token
 is the member `loopback`, as it is on MCP. The admin token is refused with `403`, since the admin has no attention queue, and a
 missing or unknown token is `401`.
+
+### The reviewer's token
+
+An app that shows the human their questions does not need the admin token. Set
+`HUB_REVIEWER_TOKEN` to `reviewer-` and a long random value, and `HUB_REVIEWER_PROJECTS` to the
+ids of the projects it is for, and restart the hub. The token is then the
+human's on these routes, for the questions of those projects:
+
+- `GET /api/v1/inbox`, `/api/v1/inbox/:id` and `/api/v1/inbox/:id/thread`
+- `POST /api/v1/questions/:id/answer`, `/api/v1/inbox/:id/nudge` and
+  `/api/v1/inbox/:id/follow-up`
+- `GET /api/v1/me/review`: `projects`, the ids it reaches, or null for the
+  admin, who reaches all
+
+No other route knows it, nor does the MCP endpoint, so no agent can act with it.
+Approvals stay hidden, also where a question follows from one, and whatever the
+token does not reach gets the same `403` whether it exists or not. What it
+writes is the human's, `HUB_ANSWERS=human` included, and the hub's log says that
+it came with this token. To revoke it, change it and restart the hub.
 
 ## Members and enrolment
 

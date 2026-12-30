@@ -193,7 +193,7 @@ pub(crate) async fn authorize_in_tx(
 
 /// The one denial a non-admin caller sees, shared by every non-admin refusal
 /// so that a missing resource and a denied one are indistinguishable.
-fn denied() -> Error {
+pub(crate) fn denied() -> Error {
     Error::Forbidden("not found or not permitted".to_string())
 }
 

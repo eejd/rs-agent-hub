@@ -9,6 +9,10 @@
 //! surface is the human's, so it accepts only the admin token. Widening one to
 //! serve the other would hand members the control surface.
 //!
+//! The review routes take one more token, which the operator sets for an app
+//! that shows the human their questions ([`Auth::resolve_review`]). No other
+//! resolver knows it.
+//!
 //! A request that arrives over a paired phone's Tendril session carries no
 //! token: the session is the credential. The phone transport runs the request
 //! inside [`as_phone`], and every resolver here answers it as the operator on
@@ -168,6 +172,15 @@ impl Principal {
         }
     }
 
+    /// The human with the reviewer's token: what it writes is the human's, but
+    /// it reaches only questions of the projects the operator listed.
+    pub fn reviewer() -> Self {
+        Self {
+            is_admin: false,
+            ..Self::human()
+        }
+    }
+
     /// Embedded stdio: the local administrator.
     pub fn local() -> Self {
         Self {
@@ -298,6 +311,7 @@ pub struct Auth {
     /// Whether the bind is loopback, which is the only place the hub resolves
     /// a principal without a token.
     loopback: bool,
+    reviewer_token: Option<String>,
 }
 
 impl Auth {
@@ -306,6 +320,7 @@ impl Auth {
         Self {
             admin_token: config.admin_token.clone(),
             loopback: config.bind.ip().is_loopback(),
+            reviewer_token: config.reviewer.as_ref().map(|r| r.token.clone()),
         }
     }
 
@@ -413,6 +428,18 @@ impl Auth {
             ));
         }
         Ok(principal)
+    }
+
+    /// Resolve a token for the review routes: whoever [`Auth::require_admin`]
+    /// admits, or the reviewer's token.
+    pub fn resolve_review(&self, token: Option<&str>) -> Result<Principal> {
+        self.require_admin(token)
+            .or_else(|refused| match (&self.reviewer_token, token) {
+                (Some(expected), Some(presented)) if constant_time_eq(expected, presented) => {
+                    Ok(Principal::reviewer())
+                }
+                _ => Err(refused),
+            })
     }
 
     /// Resolve a token for the REST control surface: the admin token only.
@@ -527,6 +554,7 @@ mod tests {
         let auth = Auth {
             admin_token: Some("secret".to_string()),
             loopback: false,
+            reviewer_token: None,
         };
         assert!(auth.require_admin(None).is_err(), "no token, no phone");
         let on_phone = as_phone("dev_0011223344556677".to_string(), async {

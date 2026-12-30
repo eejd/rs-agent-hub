@@ -34,6 +34,8 @@ pub const HUB_KEYS: &[&str] = &[
     "enrol_pending_max",
     "enrol_pending_ttl_secs",
     "answers",
+    "reviewer_token",
+    "reviewer_projects",
     "integrity_sample_secs",
     "trust_proxy",
     "tailnet",
@@ -287,6 +289,25 @@ pub fn config_permissions_warning(_path: &Path, _mode: u32, _has_token: bool) ->
     None
 }
 
+/// What the reviewer's token starts with. No token the hub issues does.
+const REVIEWER_TOKEN_PREFIX: &str = "reviewer-";
+
+/// The human's token for an app that shows and answers questions, and the
+/// projects it reaches.
+#[derive(Clone)]
+pub struct Reviewer {
+    pub token: String,
+    pub projects: Vec<String>,
+}
+
+impl std::fmt::Debug for Reviewer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reviewer")
+            .field("projects", &self.projects)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Everything the process needs to start.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -316,6 +337,8 @@ pub struct Config {
     /// Whether only the human may answer a question. Off, any member who can
     /// write to the project may.
     pub human_answers_only: bool,
+    /// The human's token for an app that only shows and answers questions.
+    pub reviewer: Option<Reviewer>,
     /// Peers whose forwarded client header the hub trusts, a proxy on the
     /// operator's own machine most often. Empty trusts none, and the socket
     /// peer is the identity.
@@ -510,6 +533,13 @@ impl Config {
                 .value
                 .as_deref(),
         )?;
+        let reviewer = Self::parse_reviewer(
+            Setting::resolved(env, "hub", "reviewer_token", &files, None).value,
+            Setting::resolved(env, "hub", "reviewer_projects", &files, None)
+                .value
+                .as_deref(),
+            admin_token.as_deref(),
+        )?;
         let trusted_proxies = Self::parse_trusted_proxies(
             Setting::resolved(env, "hub", "trust_proxy", &files, None)
                 .value
@@ -552,6 +582,7 @@ impl Config {
             enrol_pending_max,
             enrol_pending_ttl,
             human_answers_only,
+            reviewer,
             trusted_proxies,
             notify,
             notify_delivery,
@@ -608,6 +639,43 @@ impl Config {
             Some(other) => Err(Error::Config(format!(
                 "HUB_ANSWERS must be any or human, not {other:?}"
             ))),
+        }
+    }
+
+    /// Read the reviewer's token and its projects. One without the other is
+    /// refused, since the token would open nothing.
+    pub fn parse_reviewer(
+        token: Option<String>,
+        projects: Option<&str>,
+        admin_token: Option<&str>,
+    ) -> Result<Option<Reviewer>> {
+        let projects = projects
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(|id| {
+                crate::store::projects::validate_id(id)
+                    .map_err(|err| Error::Config(format!("HUB_REVIEWER_PROJECTS: {err}")))?;
+                Ok(id.to_string())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        match token {
+            None if projects.is_empty() => Ok(None),
+            Some(token) if !projects.is_empty() => {
+                // A token of another kind would open two sets of routes.
+                if !token.starts_with(REVIEWER_TOKEN_PREFIX) || admin_token == Some(token.as_str())
+                {
+                    return Err(Error::Config(format!(
+                        "HUB_REVIEWER_TOKEN must start with '{REVIEWER_TOKEN_PREFIX}' and must \
+                         not be the admin token"
+                    )));
+                }
+                Ok(Some(Reviewer { token, projects }))
+            }
+            _ => Err(Error::Config(
+                "HUB_REVIEWER_TOKEN and HUB_REVIEWER_PROJECTS are set together".to_string(),
+            )),
         }
     }
 
@@ -1124,6 +1192,7 @@ pub fn load_config_file(path: &Path) -> Result<Option<ParsedConfigFile>> {
         let has_token = parsed.client.contains_key("token")
             || table.contains_key("credential")
             || parsed.hub.contains_key("admin_token")
+            || parsed.hub.contains_key("reviewer_token")
             || parsed.hub.contains_key("notify_token");
         if let Ok(metadata) = std::fs::metadata(path)
             && let Some(warning) =
@@ -1556,6 +1625,14 @@ pub fn generate_config_rows(env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<
             false,
         ),
         ("hub", "answers", "HUB_ANSWERS", Some("any"), false),
+        ("hub", "reviewer_token", "HUB_REVIEWER_TOKEN", None, true),
+        (
+            "hub",
+            "reviewer_projects",
+            "HUB_REVIEWER_PROJECTS",
+            None,
+            false,
+        ),
         (
             "hub",
             "integrity_sample_secs",

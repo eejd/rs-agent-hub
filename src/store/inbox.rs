@@ -226,6 +226,33 @@ pub struct Thread {
     pub entries: Vec<ThreadEntry>,
 }
 
+impl Thread {
+    /// The family as the reader of the question `event_id` sees it who may not
+    /// see approvals: without them, what was said on them, and their ids.
+    pub fn questions_only(mut self, event_id: &str) -> Self {
+        let questions: std::collections::HashSet<String> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == "question")
+            .map(|entry| entry.event_id.clone())
+            .collect();
+        self.entries
+            .retain(|entry| questions.contains(&entry.ask_id));
+        for entry in &mut self.entries {
+            entry.parent_id = entry.parent_id.take().filter(|id| questions.contains(id));
+        }
+        if !questions.contains(&self.event_id) {
+            self.event_id = event_id.to_string();
+            for entry in &mut self.entries {
+                if entry.event_id == event_id {
+                    entry.role = "ask";
+                }
+            }
+        }
+        self
+    }
+}
+
 /// One message of an ask family.
 #[derive(Debug, Clone, Serialize)]
 pub struct ThreadEntry {
@@ -401,6 +428,32 @@ pub async fn list_visible(
     .items)
 }
 
+/// The questions of `projects`, newest first, as the human sees them.
+pub async fn list_questions(
+    db: &Database,
+    status: Option<&str>,
+    project_id: Option<&str>,
+    limit: i64,
+    projects: &[String],
+) -> Result<Vec<InboxItem>> {
+    let listing = Listing {
+        scope: Some(AskedIn::Questions),
+        ..Listing::human()
+    };
+    Ok(list_as(
+        db,
+        status,
+        project_id,
+        None,
+        None,
+        limit,
+        Some(projects),
+        listing,
+    )
+    .await?
+    .items)
+}
+
 /// One inbox entry as the human sees it, however long ago it was resolved.
 /// `None` when the event never entered the inbox.
 pub async fn get(db: &Database, event_id: &str) -> Result<Option<InboxItem>> {
@@ -490,6 +543,8 @@ pub(crate) enum AskedIn<'a> {
     OutsideBy { member: &'a str, agent: &'a str },
     /// These items, whatever their scope.
     Ids(&'a [String]),
+    /// Any question, wherever it was asked.
+    Questions,
 }
 
 /// The resolved entries one actor wrote in one session scope, oldest
@@ -748,6 +803,7 @@ async fn list_as(
             sql.push_str(&format!(" AND e.session_id = ?{}", params.len()));
         }
         Some(AskedIn::Outside) => sql.push_str(" AND e.session_id IS NULL"),
+        Some(AskedIn::Questions) => sql.push_str(" AND e.kind = 'question'"),
         Some(AskedIn::OutsideBy { member, agent }) => {
             params.push(Value::Text(member.to_string()));
             let m = params.len();

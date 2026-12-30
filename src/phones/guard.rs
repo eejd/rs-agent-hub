@@ -164,6 +164,7 @@ pub const REFUSED: &[(&str, &str)] = &[
     ("POST", "/api/v1/sessions/{id}/scores"),
     // An agent's own routes, a machine asking to join, and the hub's probes.
     ("GET", "/api/v1/me/pending"),
+    ("GET", "/api/v1/me/review"),
     ("POST", "/api/v1/enrol"),
     ("GET", "/api/v1/enrol/status"),
     ("GET", "/healthz"),

@@ -170,6 +170,7 @@ fn hub_entries(dir: &Path) -> Vec<PathBuf> {
         enrol_pending_max: 0,
         enrol_pending_ttl: Duration::ZERO,
         human_answers_only: false,
+        reviewer: None,
         trusted_proxies: Vec::new(),
         notify: None,
         notify_delivery: Default::default(),

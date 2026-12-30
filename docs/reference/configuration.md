@@ -84,6 +84,8 @@ took effect.
 | `enrol_pending_max` | `HUB_ENROL_PENDING_MAX` | `20` | Most pending enrolment requests the hub holds at once, across every source |
 | `enrol_pending_ttl_secs` | `HUB_ENROL_PENDING_TTL_SECS` | `86400` | How long a pending enrolment waits before it is treated as abandoned and cleaned up; 1 to 2592000 seconds |
 | `answers` | `HUB_ANSWERS` | `any` | Who may answer a question: `any` member who can write to the project, or the `human` alone. The human answers in the app; an agent's `answer_post` is then refused and the question stays open, and only the member who asked or an admin may withdraw an ask |
+| `reviewer_token` | `HUB_REVIEWER_TOKEN` | unset | The human's token for an app that shows and answers their questions and does nothing else. It starts with `reviewer-`, and is set with `reviewer_projects`. See [The reviewer's token](/reference/rest-api.md#the-reviewers-token) |
+| `reviewer_projects` | `HUB_REVIEWER_PROJECTS` | unset | Comma-separated ids of the projects whose questions the reviewer's token reaches |
 | `integrity_sample_secs` | `HUB_INTEGRITY_SAMPLE_SECS` | `0` (disabled) | Seconds between background store integrity samples; `0` disables it, up to 604800 |
 | `trust_proxy` | `HUB_TRUST_PROXY` | unset | Comma-separated peer IP addresses whose forwarded client header the hub trusts, such as `127.0.0.1` when a reverse proxy runs on the same host; unset trusts none |
 | `tailnet` | `HUB_TAILNET` | unset | A Tailscale auth key; enables the optional embedded tailnet endpoint |
