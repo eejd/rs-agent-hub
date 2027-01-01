@@ -4,6 +4,14 @@ This log tracks the evolution of the knowledge base: page additions,
 deprecations, and structural refactors. It is deliberately decoupled from
 software release notes and the repository changelog.
 
+## 2027-01-01
+
+### An answer key replays only the same answer
+
+* **Update**: [MCP tools](/reference/mcp-tools.md) says that an answer retried
+  under its idempotency key returns the first answer only when the text is the
+  same.
+
 ## 2026-11-30
 
 ### The Android app reads an ask's body as markdown

@@ -279,6 +279,45 @@ async fn answering_a_question_returns_an_event_and_resolves_the_item() {
 }
 
 #[tokio::test]
+async fn an_answer_key_replays_only_the_same_answer() {
+    let state = state().await;
+    let question_id = seed_question(&state, "Keep or drop?").await;
+    let submit = |body: &str| {
+        router(state.clone()).oneshot(request(
+            "POST",
+            &format!("/api/v1/questions/{question_id}/answer"),
+            Some("Bearer token"),
+            Some(json!({ "body": body, "idempotency_key": "key-1" })),
+        ))
+    };
+
+    let response = submit("Keep it").await.expect("request");
+    assert_eq!(response.status(), StatusCode::OK);
+    let first = json_body(response).await["event_id"].clone();
+
+    let response = submit("Keep it").await.expect("request");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["event_id"], first);
+
+    let response = submit("Drop it").await.expect("request");
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(problem_body(response).await["code"], "conflict");
+
+    let response = router(state.clone())
+        .oneshot(request(
+            "GET",
+            "/api/v1/inbox?status=resolved",
+            Some("Bearer token"),
+            None,
+        ))
+        .await
+        .expect("request");
+    let listed = json_body(response).await;
+    assert_eq!(listed["items"][0]["answer"]["body"], "Keep it");
+    assert_eq!(listed["items"][0]["answer"]["event_id"], first);
+}
+
+#[tokio::test]
 async fn answering_a_non_question_is_a_problem() {
     let state = state().await;
     let finished_id = seed_finished(&state, "not a question").await;
