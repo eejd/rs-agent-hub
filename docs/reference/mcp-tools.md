@@ -665,7 +665,9 @@ duplicate. An idempotency key is scoped to its specific operation and event kind
 `artifact:publish`, and `artifact:update`) and is bound to its target entity, so
 a key reused across different entities or operations is rejected or isolated
 rather than replaying unrelated records. An answered question is resolved
-permanently and refuses further answers. A question or an approval is an open
+permanently and refuses further answers; an answer retried under its key returns
+the first answer only when the text is the same, and is a `conflict` otherwise.
+A question or an approval is an open
 item on the human, and the hub caps how many one participant may leave open in a
 project; a write past the cap is refused with `rate_limited` and changes nothing,
 and resolving an item frees its slot. See
