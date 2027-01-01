@@ -162,6 +162,26 @@ pub async fn answer(
                 "idempotency key was used for a different question".to_string(),
             ));
         }
+        // The key replays only the answer it recorded. Changed text, or an
+        // answer that can no longer be read back, is not the same request.
+        let replays = events::get_in_tx(&tx, &event_id)
+            .await?
+            .is_some_and(|answer| {
+                answer.kind == "answer"
+                    && answer.project_id == question.project_id
+                    && answer.thread_id.as_deref() == Some(question_id)
+                    && answer
+                        .payload
+                        .as_ref()
+                        .and_then(|payload| payload.get("body"))
+                        .and_then(serde_json::Value::as_str)
+                        == Some(body)
+            });
+        if !replays {
+            return Err(Error::Conflict(
+                "idempotency key cannot replay this answer".to_string(),
+            ));
+        }
         return Ok(event_id);
     }
 
